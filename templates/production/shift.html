@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}排班管理{% endblock %}
+{% block page_title %}<i class="bi bi-calendar"></i> 排班表{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>{{ year }} 年 {{ month }} 月 排班表</span>
+        <form method="get" class="d-inline">
+            <input type="month" name="month" class="form-control form-control-sm d-inline-block w-auto"
+                   value="{{ month_str }}" onchange="this.form.submit()">
+        </form>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-bordered shift-table mb-0">
+                <thead>
+                    <tr>
+                        <th style="width:60px">日</th>
+                        <th style="width:60px">星期</th>
+                        <th>早班 (08:00-16:00)</th>
+                        <th>中班 (16:00-00:00)</th>
+                        <th>夜班 (00:00-08:00)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for day in range(1, 32) %}
+                    {% if days_data.get(day) %}
+                    <tr>
+                        <td class="fw-bold text-center">{{ day }}</td>
+                        <td class="text-center">
+                            {% set d = namespace(weekday='') %}
+                            {% if year and month %}
+                                {% set weekday = (now|string)[:10] %}
+                            {% endif %}
+                            {% if days_data[day].get('早班') %}
+                                {{ days_data[day]['早班'].schedule_date.strftime('%a') }}
+                            {% endif %}
+                        </td>
+                        {% for shift_name in ['早班', '中班', '夜班'] %}
+                        <td class="shift-cell shift-{{ shift_name }}">
+                            {% if days_data[day].get(shift_name) %}
+                                {% set s = days_data[day][shift_name] %}
+                                <strong>{{ s.team_name }}</strong><br>
+                                <small class="text-muted">{{ s.leader }}</small>
+                                {% if s.remark %}
+                                <br><span class="badge bg-warning text-dark">{{ s.remark }}</span>
+                                {% endif %}
+                            {% else %}
+                                <span class="text-muted">-</span>
+                            {% endif %}
+                        </td>
+                        {% endfor %}
+                    </tr>
+                    {% endif %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

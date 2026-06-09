@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}能耗统计{% endblock %}
+{% block page_title %}<i class="bi bi-lightning"></i> 能耗统计{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span>能耗趋势</span>
+        <div>
+            <select id="daysSelect" class="form-select form-select-sm d-inline-block w-auto" onchange="refreshChart(this.value)">
+                <option value="7" {% if request.args.get('days') == '7' %}selected{% endif %}>近7天</option>
+                <option value="30" {% if request.args.get('days') != '7' %}selected{% endif %}>近30天</option>
+                <option value="90">近90天</option>
+            </select>
+        </div>
+    </div>
+    <div class="card-body">
+        <div id="energyChart" class="chart-container"></div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">能耗数据明细</div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>日期</th>
+                        <th>总电耗(kWh)</th>
+                        <th>单位电耗(kWh/m³)</th>
+                        <th>药剂成本(元/m³)</th>
+                        <th>总成本(元/m³)</th>
+                        <th>日产量(m³)</th>
+                        <th>备注</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in records %}
+                    <tr>
+                        <td>{{ r.record_date.strftime('%Y-%m-%d') }}</td>
+                        <td>{{ r.total_power }}</td>
+                        <td>{{ r.unit_power }}</td>
+                        <td>{{ r.chemical_cost }}</td>
+                        <td>{{ r.total_cost }}</td>
+                        <td>{{ r.daily_output }}</td>
+                        <td>{{ r.remark or '' }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="7" class="text-center text-muted py-4">暂无能耗数据</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+var chart = echarts.init(document.getElementById('energyChart'));
+
+function refreshChart(days) {
+    fetch('{{ url_for("production_energy_data") }}?days=' + days)
+        .then(r => r.json())
+        .then(data => {
+            chart.setOption({
+                tooltip: { trigger: 'axis' },
+                legend: { data: ['总电耗', '总成本', '日产量'], bottom: 0 },
+                grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },
+                xAxis: { type: 'category', data: data.labels, axisLabel: { rotate: 45, fontSize: 10 } },
+                yAxis: [
+                    { type: 'value', name: '电耗/kWh' },
+                    { type: 'value', name: '成本/产量' },
+                ],
+                series: [
+                    { name: '总电耗', type: 'bar', data: data.power, color: '#0d6efd' },
+                    { name: '总成本', type: 'line', yAxisIndex: 1, data: data.cost, color: '#dc3545', smooth: true },
+                    { name: '日产量', type: 'line', yAxisIndex: 1, data: data.output, color: '#198754', smooth: true },
+                ]
+            });
+        });
+}
+refreshChart(document.getElementById('daysSelect')?.value || 30);
+window.addEventListener('resize', function() { chart.resize(); });
+</script>
+{% endblock %}

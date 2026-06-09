@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}设备管理{% endblock %}
+{% block page_title %}<i class="bi bi-gear"></i> 设备管理{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-body">
+        <div class="action-bar">
+            <form class="row g-2 align-items-center" method="get">
+                <div class="col-auto">
+                    <select name="category" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">全部分类</option>
+                        {% for c in categories %}
+                        <option value="{{ c.id }}" {% if selected_category == c.id %}selected{% endif %}>{{ c.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">全部状态</option>
+                        <option value="running" {% if selected_status == 'running' %}selected{% endif %}>运行</option>
+                        <option value="stopped" {% if selected_status == 'stopped' %}selected{% endif %}>停机</option>
+                        <option value="fault" {% if selected_status == 'fault' %}selected{% endif %}>故障</option>
+                        <option value="maintenance" {% if selected_status == 'maintenance' %}selected{% endif %}>维修</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <a href="{{ url_for('device_categories') }}" class="btn btn-sm btn-outline-secondary">设备分类</a>
+                </div>
+                <div class="col-auto ms-auto">
+                    <a href="{{ url_for('device_add') }}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> 新增设备</a>
+                </div>
+            </form>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>编号</th>
+                        <th>设备名称</th>
+                        <th>分类</th>
+                        <th>型号</th>
+                        <th>位置</th>
+                        <th>状态</th>
+                        <th>投运日期</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in devices %}
+                    <tr>
+                        <td><code>{{ d.device_code }}</code></td>
+                        <td><a href="{{ url_for('device_detail', device_id=d.id) }}">{{ d.device_name }}</a></td>
+                        <td>{{ d.category.name if d.category else '-' }}</td>
+                        <td>{{ d.model or '-' }}</td>
+                        <td>{{ d.location or '-' }}</td>
+                        <td>
+                            {% if d.status == 'running' %}
+                            <span class="badge bg-success"><span class="status-badge" style="background:#fff"></span> 运行</span>
+                            {% elif d.status == 'stopped' %}
+                            <span class="badge bg-secondary">停机</span>
+                            {% elif d.status == 'fault' %}
+                            <span class="badge bg-danger">故障</span>
+                            {% elif d.status == 'maintenance' %}
+                            <span class="badge bg-warning text-dark">维修</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ d.install_date.strftime('%Y-%m-%d') if d.install_date else '-' }}</td>
+                        <td class="text-nowrap">
+                            <a href="{{ url_for('device_detail', device_id=d.id) }}" class="btn btn-sm btn-outline-info" title="详情"><i class="bi bi-eye"></i></a>
+                            <a href="{{ url_for('device_edit', device_id=d.id) }}" class="btn btn-sm btn-outline-primary" title="编辑"><i class="bi bi-pencil"></i></a>
+                            <form method="post" action="{{ url_for('device_delete', device_id=d.id) }}" class="d-inline"
+                                  onsubmit="return confirm('确认删除设备 {{ d.device_name }}？')">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="删除"><i class="bi bi-trash"></i></button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="8" class="text-center text-muted py-4">暂无设备数据</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

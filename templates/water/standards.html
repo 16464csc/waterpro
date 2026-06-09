@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}水质标准配置{% endblock %}
+{% block page_title %}<i class="bi bi-table"></i> 水质标准配置{% endblock %}
+{% block content %}
+<div class="card">
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-bordered">
+                <thead>
+                    <tr>
+                        <th>指标</th>
+                        <th>单位</th>
+                        <th>下限值</th>
+                        <th>上限值</th>
+                        <th>执行标准</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for s in standards %}
+                    <tr>
+                        <td><strong>{{ s.indicator_name }}</strong></td>
+                        <td>{{ s.unit }}</td>
+                        <td>{{ s.min_value or '-' }}</td>
+                        <td>{{ s.max_value or '-' }}</td>
+                        <td>{{ s.standard }}</td>
+                        <td>
+                            <a href="{{ url_for('water_standards_edit', std_id=s.id) }}" class="btn btn-sm btn-outline-primary">
+                                <i class="bi bi-pencil"></i> 编辑
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

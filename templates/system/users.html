@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}用户管理{% endblock %}
+{% block page_title %}<i class="bi bi-people"></i> 用户管理{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-body">
+        <div class="action-bar">
+            <div></div>
+            <a href="{{ url_for('system_users_add') }}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> 新增用户</a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>用户名</th>
+                        <th>姓名</th>
+                        <th>手机号</th>
+                        <th>角色</th>
+                        <th>状态</th>
+                        <th>创建时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for u in users %}
+                    <tr>
+                        <td>{{ u.id }}</td>
+                        <td><code>{{ u.username }}</code></td>
+                        <td>{{ u.real_name }}</td>
+                        <td>{{ u.phone or '-' }}</td>
+                        <td>
+                            {% if u.role == 'admin' %}
+                            <span class="badge bg-primary">管理员</span>
+                            {% else %}
+                            <span class="badge bg-secondary">普通用户</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if u.is_active %}
+                            <span class="badge bg-success">启用</span>
+                            {% else %}
+                            <span class="badge bg-danger">停用</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '-' }}</td>
+                        <td class="text-nowrap">
+                            <a href="{{ url_for('system_users_edit', user_id=u.id) }}" class="btn btn-sm btn-outline-primary" title="编辑"><i class="bi bi-pencil"></i></a>
+                            {% if u.id != current_user.id %}
+                            <form method="post" action="{{ url_for('system_users_delete', user_id=u.id) }}" class="d-inline"
+                                  onsubmit="return confirm('确认删除用户 {{ u.real_name }}？')">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="删除"><i class="bi bi-trash"></i></button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

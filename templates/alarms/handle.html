@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}处理报警{% endblock %}
+{% block page_title %}<i class="bi bi-check-circle"></i> 处理报警 #{{ alarm.id }}{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header">报警详情</div>
+            <div class="card-body">
+                <table class="table table-sm">
+                    <tr><th style="width:80px">时间</th><td>{{ alarm.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td></tr>
+                    <tr><th>级别</th><td>
+                        {% if alarm.alarm_level == '紧急' %}<span class="badge bg-danger">紧急</span>
+                        {% elif alarm.alarm_level == '重要' %}<span class="badge bg-warning text-dark">重要</span>
+                        {% else %}<span class="badge bg-secondary">一般</span>{% endif %}
+                    </td></tr>
+                    <tr><th>类型</th><td>{{ alarm.alarm_type }}</td></tr>
+                    <tr><th>来源</th><td>{{ alarm.source }}</td></tr>
+                    <tr><th>描述</th><td>{{ alarm.description }}</td></tr>
+                    <tr><th>状态</th><td>
+                        {% if alarm.status == 'pending' %}<span class="badge bg-danger">待处理</span>
+                        {% elif alarm.status == 'confirmed' %}<span class="badge bg-warning text-dark">已确认</span>
+                        {% else %}<span class="badge bg-success">已关闭</span>{% endif %}
+                    </td></tr>
+                    {% if alarm.confirmed_by %}
+                    <tr><th>确认人</th><td>{{ alarm.confirmed_by }} @ {{ alarm.confirmed_at.strftime('%m-%d %H:%M') if alarm.confirmed_at else '' }}</td></tr>
+                    {% endif %}
+                    {% if alarm.handling_note %}
+                    <tr><th>处理措施</th><td>{{ alarm.handling_note }}</td></tr>
+                    {% endif %}
+                    {% if alarm.resolved_at %}
+                    <tr><th>关闭时间</th><td>{{ alarm.resolved_at.strftime('%Y-%m-%d %H:%M:%S') }}</td></tr>
+                    {% endif %}
+                </table>
+
+                {% if alarm.status != 'resolved' %}
+                <hr>
+                <form method="post">
+                    <div class="mb-3">
+                        <label class="form-label">处理措施</label>
+                        <textarea name="handling_note" class="form-control" rows="3" placeholder="请填写处理措施..."></textarea>
+                    </div>
+                    {% if alarm.status == 'pending' %}
+                    <button type="submit" name="action" value="confirm" class="btn btn-warning">
+                        <i class="bi bi-check-lg"></i> 确认报警
+                    </button>
+                    <button type="submit" name="action" value="resolve" class="btn btn-success">
+                        <i class="bi bi-check-all"></i> 直接关闭
+                    </button>
+                    {% elif alarm.status == 'confirmed' %}
+                    <button type="submit" name="action" value="resolve" class="btn btn-success">
+                        <i class="bi bi-check-all"></i> 关闭报警
+                    </button>
+                    {% endif %}
+                </form>
+                {% endif %}
+
+                <div class="mt-2">
+                    <a href="{{ url_for('alarm_list') }}" class="btn btn-secondary"><i class="bi bi-arrow-left"></i> 返回</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

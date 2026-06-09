@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}水厂智慧管理平台{% endblock %}</title>
+    <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.3/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.bootcdn.net/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    {% if current_user.is_authenticated %}
+    <div class="wrapper">
+        <!-- 侧边栏 -->
+        <nav id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h5 class="mb-0"><i class="bi bi-droplet"></i> 水厂智管</h5>
+            </div>
+            <ul class="nav flex-column">
+                <li class="nav-item">
+                    <a class="nav-link {% if request.endpoint in ('dashboard',) %}active{% endif %}" href="{{ url_for('dashboard') }}">
+                        <i class="bi bi-speedometer2"></i> 仪表盘
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.path.startswith('/water') %}active{% endif %}" href="{{ url_for('water_list') }}">
+                        <i class="bi bi-droplet-half"></i> 水质监测
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.path.startswith('/devices') %}active{% endif %}" href="{{ url_for('device_list') }}">
+                        <i class="bi bi-gear"></i> 设备管理
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.path.startswith('/production') %}active{% endif %}" href="{{ url_for('production_list') }}">
+                        <i class="bi bi-graph-up"></i> 生产运行
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.path.startswith('/alarms') %}active{% endif %}" href="{{ url_for('alarm_list') }}">
+                        <i class="bi bi-exclamation-triangle"></i> 报警管理
+                        {% if pending_alarms > 0 %}
+                        <span class="badge bg-danger rounded-pill float-end">{{ pending_alarms }}</span>
+                        {% endif %}
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.path.startswith('/analysis') %}active{% endif %}" href="{{ url_for('analysis') }}">
+                        <i class="bi bi-bar-chart"></i> 数据分析
+                    </a>
+                </li>
+                {% if current_user.role == 'admin' %}
+                <li class="nav-item mt-2">
+                    <span class="nav-section">系统管理</span>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.path.startswith('/system/users') %}active{% endif %}" href="{{ url_for('system_users') }}">
+                        <i class="bi bi-people"></i> 用户管理
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.path.startswith('/system/logs') %}active{% endif %}" href="{{ url_for('system_logs') }}">
+                        <i class="bi bi-journal-text"></i> 操作日志
+                    </a>
+                </li>
+                {% endif %}
+            </ul>
+        </nav>
+
+        <!-- 主内容区 -->
+        <div class="main-content">
+            <!-- 顶栏 -->
+            <nav class="navbar navbar-expand-lg topbar">
+                <div class="container-fluid">
+                    <button class="btn btn-sm btn-outline-secondary d-md-none" id="sidebarToggle">
+                        <i class="bi bi-list"></i>
+                    </button>
+                    <span class="navbar-brand mb-0 h6 ms-2">{% block page_title %}仪表盘{% endblock %}</span>
+                    <div class="ms-auto d-flex align-items-center">
+                        <span class="text-muted small me-3">
+                            <i class="bi bi-person-circle"></i> {{ current_user.real_name }}
+                            <span class="badge bg-info ms-1">{{ '管理员' if current_user.role == 'admin' else '用户' }}</span>
+                        </span>
+                        <a href="{{ url_for('change_password') }}" class="btn btn-sm btn-outline-secondary me-2" title="修改密码">
+                            <i class="bi bi-key"></i>
+                        </a>
+                        <a href="{{ url_for('logout') }}" class="btn btn-sm btn-outline-danger">
+                            <i class="bi bi-box-arrow-right"></i> 退出
+                        </a>
+                    </div>
+                </div>
+            </nav>
+
+            <!-- Flash 消息 -->
+            <div class="container-fluid mt-2">
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                {% for category, message in messages %}
+                <div class="alert alert-{{ category }} alert-dismissible fade show py-2" role="alert">
+                    {{ message }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+                {% endfor %}
+                {% endif %}
+                {% endwith %}
+            </div>
+
+            <!-- 页面内容 -->
+            <div class="container-fluid mt-2 pb-4">
+                {% block content %}{% endblock %}
+            </div>
+        </div>
+    </div>
+    {% else %}
+    {% block full_content %}{% endblock %}
+    {% endif %}
+
+    <script src="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.3/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.5.1/echarts.min.js"></script>
+    <script>
+        // 侧边栏切换
+        document.getElementById('sidebarToggle')?.addEventListener('click', function() {
+            document.getElementById('sidebar').classList.toggle('collapsed');
+        });
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

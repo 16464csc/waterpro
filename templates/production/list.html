@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}生产运行记录{% endblock %}
+{% block page_title %}<i class="bi bi-graph-up"></i> 生产运行记录{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-body">
+        <div class="action-bar">
+            <form class="row g-2" method="get">
+                <div class="col-auto">
+                    <select name="team" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">全部班组</option>
+                        {% for t in teams %}
+                        <option value="{{ t }}" {% if selected_team == t %}selected{% endif %}>{{ t }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <a href="{{ url_for('production_energy') }}" class="btn btn-sm btn-outline-info"><i class="bi bi-lightning"></i> 能耗统计</a>
+                </div>
+                <div class="col-auto">
+                    <a href="{{ url_for('production_shift') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-calendar"></i> 排班表</a>
+                </div>
+                <div class="col-auto ms-auto">
+                    <a href="{{ url_for('production_add') }}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> 新增记录</a>
+                </div>
+            </form>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover table-bordered">
+                <thead>
+                    <tr>
+                        <th>日期</th>
+                        <th>班次</th>
+                        <th>班组</th>
+                        <th>进水量(m³)</th>
+                        <th>出水量(m³)</th>
+                        <th>PAC(kg)</th>
+                        <th>PAM(kg)</th>
+                        <th>液氯(kg)</th>
+                        <th>电耗(kWh)</th>
+                        <th>操作人</th>
+                        <th>备注</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in records.items %}
+                    <tr>
+                        <td class="text-nowrap">{{ r.record_date.strftime('%Y-%m-%d') }}</td>
+                        <td>{{ r.shift }}</td>
+                        <td>{{ r.team }}</td>
+                        <td>{{ r.inlet_flow or '-' }}</td>
+                        <td>{{ r.outlet_flow or '-' }}</td>
+                        <td>{{ r.pac_dosage or '-' }}</td>
+                        <td>{{ r.pam_dosage or '-' }}</td>
+                        <td>{{ r.chlorine_dosage or '-' }}</td>
+                        <td>{{ r.power_consumption or '-' }}</td>
+                        <td>{{ r.operator }}</td>
+                        <td>{{ r.remark or '' }}</td>
+                        <td>
+                            <form method="post" action="{{ url_for('production_delete', record_id=r.id) }}" class="d-inline"
+                                  onsubmit="return confirm('确认删除该记录？')">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="删除"><i class="bi bi-trash"></i></button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="12" class="text-center text-muted py-4">暂无数据</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if records.pages > 1 %}
+        <nav>
+            <ul class="pagination pagination-sm justify-content-center">
+                <li class="page-item {% if not records.has_prev %}disabled{% endif %}">
+                    <a class="page-link" href="{{ url_for('production_list', page=records.prev_num, team=selected_team) }}">上一页</a>
+                </li>
+                {% for p in records.iter_pages() %}{% if p %}
+                <li class="page-item {% if p == records.page %}active{% endif %}">
+                    <a class="page-link" href="{{ url_for('production_list', page=p, team=selected_team) }}">{{ p }}</a>
+                </li>
+                {% else %}<li class="page-item disabled"><span class="page-link">...</span></li>{% endif %}{% endfor %}
+                <li class="page-item {% if not records.has_next %}disabled{% endif %}">
+                    <a class="page-link" href="{{ url_for('production_list', page=records.next_num, team=selected_team) }}">下一页</a>
+                </li>
+            </ul>
+        </nav>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

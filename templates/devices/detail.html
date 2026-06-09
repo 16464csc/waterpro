@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}设备详情 - {{ device.device_name }}{% endblock %}
+{% block page_title %}<i class="bi bi-info-circle"></i> 设备详情{% endblock %}
+{% block content %}
+
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">基本信息</div>
+            <div class="card-body">
+                <table class="table table-sm">
+                    <tr><th style="width:100px">设备编号</th><td><code>{{ device.device_code }}</code></td></tr>
+                    <tr><th>设备名称</th><td>{{ device.device_name }}</td></tr>
+                    <tr><th>分类</th><td>{{ device.category.name if device.category else '-' }}</td></tr>
+                    <tr><th>型号</th><td>{{ device.model or '-' }}</td></tr>
+                    <tr><th>安装位置</th><td>{{ device.location or '-' }}</td></tr>
+                    <tr><th>状态</th><td>
+                        {% if device.status == 'running' %}<span class="badge bg-success">运行</span>
+                        {% elif device.status == 'stopped' %}<span class="badge bg-secondary">停机</span>
+                        {% elif device.status == 'fault' %}<span class="badge bg-danger">故障</span>
+                        {% elif device.status == 'maintenance' %}<span class="badge bg-warning text-dark">维修</span>{% endif %}
+                    </td></tr>
+                    <tr><th>投运日期</th><td>{{ device.install_date.strftime('%Y-%m-%d') if device.install_date else '-' }}</td></tr>
+                    <tr><th>生产厂家</th><td>{{ device.manufacturer or '-' }}</td></tr>
+                    <tr><th>备注</th><td>{{ device.remark or '-' }}</td></tr>
+                </table>
+                <div class="mt-2">
+                    <a href="{{ url_for('device_edit', device_id=device.id) }}" class="btn btn-sm btn-primary"><i class="bi bi-pencil"></i> 编辑</a>
+                    <a href="{{ url_for('device_list') }}" class="btn btn-sm btn-secondary">返回</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>维护记录</span>
+                <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addMaintainModal"><i class="bi bi-plus-lg"></i> 添加</button>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>日期</th>
+                                <th>类型</th>
+                                <th>描述</th>
+                                <th>负责人</th>
+                                <th>费用(元)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m in maintenances %}
+                            <tr>
+                                <td>{{ m.maintenance_date.strftime('%Y-%m-%d') if m.maintenance_date else '-' }}</td>
+                                <td>{{ m.maintenance_type }}</td>
+                                <td>{{ m.description }}</td>
+                                <td>{{ m.maintenance_person }}</td>
+                                <td>{{ m.cost or 0 }}</td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="5" class="text-center text-muted py-3">暂无维护记录</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 添加维护记录模态框 -->
+<div class="modal fade" id="addMaintainModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="post" action="{{ url_for('device_maintenance_add') }}">
+                <div class="modal-header">
+                    <h5 class="modal-title">添加维护记录</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="device_code" value="{{ device.device_code }}">
+                    <input type="hidden" name="device_name" value="{{ device.device_name }}">
+                    <div class="mb-3">
+                        <label class="form-label">维护类型</label>
+                        <select name="maintenance_type" class="form-select">
+                            <option>日常保养</option>
+                            <option>小修</option>
+                            <option>中修</option>
+                            <option>大修</option>
+                            <option>故障维修</option>
+                            <option>定期校准</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">维护日期</label>
+                        <input type="date" name="maintenance_date" class="form-control" value="{{ now.strftime('%Y-%m-%d') }}">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">描述</label>
+                        <textarea name="description" class="form-control" rows="2"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">费用（元）</label>
+                        <input type="number" step="0.01" name="cost" class="form-control" value="0">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">备注</label>
+                        <input type="text" name="remark" class="form-control">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary">保存</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

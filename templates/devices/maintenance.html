@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}维护记录 - {{ device.device_name }}{% endblock %}
+{% block page_title %}<i class="bi bi-tools"></i> 维护记录：{{ device.device_name }}{% endblock %}
+{% block content %}
+<div class="card">
+    <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>日期</th>
+                    <th>类型</th>
+                    <th>描述</th>
+                    <th>负责人</th>
+                    <th>费用(元)</th>
+                    <th>备注</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in records %}
+                <tr>
+                    <td>{{ m.maintenance_date.strftime('%Y-%m-%d') if m.maintenance_date else '-' }}</td>
+                    <td>{{ m.maintenance_type }}</td>
+                    <td>{{ m.description }}</td>
+                    <td>{{ m.maintenance_person }}</td>
+                    <td>{{ m.cost or 0 }}</td>
+                    <td>{{ m.remark or '' }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-4">暂无维护记录</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+<a href="{{ url_for('device_detail', device_id=device.id) }}" class="btn btn-secondary mt-2"><i class="bi bi-arrow-left"></i> 返回设备详情</a>
+{% endblock %}

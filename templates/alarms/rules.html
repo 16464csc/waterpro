@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}报警规则配置{% endblock %}
+{% block page_title %}<i class="bi bi-sliders"></i> 报警规则配置{% endblock %}
+{% block content %}
+
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">添加规则</div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('alarm_rules_add') }}">
+                    <div class="mb-3">
+                        <label class="form-label">规则名称</label>
+                        <input type="text" name="rule_name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">报警类型</label>
+                        <select name="alarm_type" class="form-select">
+                            <option value="water_quality">水质报警</option>
+                            <option value="device">设备报警</option>
+                            <option value="production">生产报警</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">报警级别</label>
+                        <select name="alarm_level" class="form-select">
+                            <option value="紧急">紧急</option>
+                            <option value="重要">重要</option>
+                            <option value="一般">一般</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">触发条件</label>
+                        <textarea name="condition_desc" class="form-control" rows="2" placeholder="如: 浊度 > 1.0 NTU"></textarea>
+                    </div>
+                    <div class="mb-3 form-check">
+                        <input type="checkbox" name="is_active" class="form-check-input" id="isActive" checked>
+                        <label class="form-check-label" for="isActive">启用</label>
+                    </div>
+                    <button type="submit" class="btn btn-primary"><i class="bi bi-plus-lg"></i> 添加</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="card">
+            <div class="card-header">规则列表</div>
+            <div class="card-body p-0">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>名称</th>
+                            <th>类型</th>
+                            <th>级别</th>
+                            <th>条件</th>
+                            <th>状态</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in rules %}
+                        <tr>
+                            <td>{{ r.rule_name }}</td>
+                            <td>{{ r.alarm_type }}</td>
+                            <td>
+                                {% if r.alarm_level == '紧急' %}<span class="badge bg-danger">紧急</span>
+                                {% elif r.alarm_level == '重要' %}<span class="badge bg-warning text-dark">重要</span>
+                                {% else %}<span class="badge bg-secondary">一般</span>{% endif %}
+                            </td>
+                            <td><small>{{ r.condition_desc }}</small></td>
+                            <td>
+                                {% if r.is_active %}
+                                <span class="badge bg-success">启用</span>
+                                {% else %}
+                                <span class="badge bg-secondary">禁用</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <form method="post" action="{{ url_for('alarm_rules_toggle', rule_id=r.id) }}" class="d-inline">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                        {{ '禁用' if r.is_active else '启用' }}
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

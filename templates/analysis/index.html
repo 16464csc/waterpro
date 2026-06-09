@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}数据分析{% endblock %}
+{% block page_title %}<i class="bi bi-bar-chart"></i> 数据分析{% endblock %}
+{% block content %}
+
+<!-- 产量趋势 -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-up"></i> 产水量趋势</span>
+        <select id="prodDays" class="form-select form-select-sm d-inline-block w-auto" onchange="refreshProdChart(this.value)">
+            <option value="7">近7天</option>
+            <option value="30" selected>近30天</option>
+            <option value="90">近90天</option>
+        </select>
+    </div>
+    <div class="card-body">
+        <div id="prodChart" class="chart-container"></div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <!-- 水质合格率 -->
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header">出厂水质合格率</div>
+            <div class="card-body">
+                <div id="qualityRateChart" class="chart-container-sm"></div>
+            </div>
+        </div>
+    </div>
+    <!-- 设备统计 -->
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header">设备统计</div>
+            <div class="card-body">
+                <div id="deviceStatsChart" class="chart-container-sm"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 报警统计 -->
+<div class="card">
+    <div class="card-header"><i class="bi bi-exclamation-triangle"></i> 报警统计</div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-6">
+                <div id="alarmTypeChart" class="chart-container-sm"></div>
+            </div>
+            <div class="col-md-6">
+                <div id="alarmLevelChart" class="chart-container-sm"></div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// 产量趋势
+var prodChart = echarts.init(document.getElementById('prodChart'));
+function refreshProdChart(days) {
+    fetch('{{ url_for("analysis_production") }}?days=' + days)
+        .then(r => r.json())
+        .then(data => {
+            prodChart.setOption({
+                tooltip: { trigger: 'axis' },
+                legend: { data: ['进水量', '出水量', 'PAC投加'], bottom: 0 },
+                grid: { left: '3%', right: '4%', bottom: '18%', containLabel: true },
+                xAxis: { type: 'category', data: data.labels, axisLabel: { rotate: 45, fontSize: 10 } },
+                yAxis: [
+                    { type: 'value', name: '水量(m³)' },
+                    { type: 'value', name: '药耗(kg)' },
+                ],
+                series: [
+                    { name: '进水量', type: 'line', data: data.inlet, smooth: true, color: '#0d6efd' },
+                    { name: '出水量', type: 'line', data: data.outlet, smooth: true, color: '#198754' },
+                    { name: 'PAC投加', type: 'bar', yAxisIndex: 1, data: data.pac, color: '#ffc107' },
+                ]
+            });
+        });
+}
+refreshProdChart(30);
+
+// 水质合格率
+var qualityChart = echarts.init(document.getElementById('qualityRateChart'));
+fetch('{{ url_for("analysis_quality_rate") }}')
+    .then(r => r.json())
+    .then(data => {
+        qualityChart.setOption({
+            tooltip: { trigger: 'item', formatter: '{b}: {c}%' },
+            series: [{
+                type: 'pie', radius: ['40%', '65%'],
+                label: { formatter: '{b}\n{c}%' },
+                data: data.indicators.map((name, i) => ({ name, value: data.rates[i] })),
+                color: ['#0d6efd', '#198754', '#ffc107', '#dc3545', '#6f42c1'],
+            }]
+        });
+    });
+
+// 设备统计
+var deviceChart = echarts.init(document.getElementById('deviceStatsChart'));
+fetch('{{ url_for("analysis_device_stats") }}')
+    .then(r => r.json())
+    .then(data => {
+        deviceChart.setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { bottom: 0 },
+            grid: { left: '3%', right: '4%', bottom: '18%', containLabel: true },
+            xAxis: { type: 'category', data: data.category_labels },
+            yAxis: { type: 'value', name: '台数' },
+            series: [
+                { name: '设备数量', type: 'bar', data: data.category_counts, color: '#0d6efd',
+                  itemStyle: { borderRadius: [4,4,0,0] } }
+            ]
+        });
+    });
+
+// 报警类型统计
+var alarmTypeChart = echarts.init(document.getElementById('alarmTypeChart'));
+fetch('{{ url_for("analysis_alarm_stats") }}')
+    .then(r => r.json())
+    .then(data => {
+        alarmTypeChart.setOption({
+            title: { text: '报警类型分布', left: 'center', textStyle: { fontSize: 14 } },
+            tooltip: { trigger: 'item', formatter: '{b}: {c} 次 ({d}%)' },
+            series: [{
+                type: 'pie', radius: ['30%', '55%'], center: ['50%', '55%'],
+                label: { formatter: '{b}\n{c}次' },
+                data: data.type_labels.map((name, i) => ({ name, value: data.type_counts[i] })),
+                color: ['#dc3545', '#ffc107', '#0d6efd'],
+            }]
+        });
+    });
+
+// 报警级别统计
+var alarmLevelChart = echarts.init(document.getElementById('alarmLevelChart'));
+fetch('{{ url_for("analysis_alarm_stats") }}')
+    .then(r => r.json())
+    .then(data => {
+        alarmLevelChart.setOption({
+            title: { text: '报警级别分布', left: 'center', textStyle: { fontSize: 14 } },
+            tooltip: { trigger: 'item', formatter: '{b}: {c} 次 ({d}%)' },
+            series: [{
+                type: 'pie', radius: ['30%', '55%'], center: ['50%', '55%'],
+                label: { formatter: '{b}\n{c}次' },
+                data: data.level_labels.map((name, i) => ({ name, value: data.level_counts[i] })),
+                color: ['#dc3545', '#ffc107', '#6c757d'],
+            }]
+        });
+    });
+
+window.addEventListener('resize', function() {
+    prodChart.resize();
+    qualityChart.resize();
+    deviceChart.resize();
+    alarmTypeChart.resize();
+    alarmLevelChart.resize();
+});
+</script>
+{% endblock %}

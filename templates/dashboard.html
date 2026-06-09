@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% block title %}仪表盘 - 水厂智慧管理平台{% endblock %}
+{% block page_title %}<i class="bi bi-speedometer2"></i> 仪表盘{% endblock %}
+{% block content %}
+
+<!-- 统计卡片 -->
+<div class="row g-3 mb-4">
+    <div class="col-md-6 col-xl-3">
+        <div class="stat-card bg-water">
+            <div class="stat-number">{{ '{:,.0f}'.format(daily_output) }}<small style="font-size:14px"> m³</small></div>
+            <div class="stat-label">今日产水量</div>
+            <i class="bi bi-droplet stat-icon"></i>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+        <div class="stat-card bg-water-green">
+            <div class="stat-number">{{ '{:,.0f}'.format(month_output) }}<small style="font-size:14px"> m³</small></div>
+            <div class="stat-label">本月累计产量</div>
+            <i class="bi bi-bar-chart stat-icon"></i>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+        <div class="stat-card bg-water-orange">
+            <div class="stat-number">{{ quality_rate }}<small style="font-size:14px"> %</small></div>
+            <div class="stat-label">出厂水质合格率（近30天）</div>
+            <i class="bi bi-check-circle stat-icon"></i>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+        <div class="stat-card bg-water-purple">
+            <div class="stat-number">{{ device_rate }}<small style="font-size:14px"> %</small></div>
+            <div class="stat-label">设备完好率</div>
+            <i class="bi bi-tools stat-icon"></i>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-6 col-xl-3">
+        <div class="stat-card bg-water-teal">
+            <div class="stat-number">{{ '{:,.0f}'.format(today_power) }}<small style="font-size:14px"> kWh</small></div>
+            <div class="stat-label">今日电耗</div>
+            <i class="bi bi-lightning stat-icon"></i>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+        <div class="stat-card bg-water-red">
+            <div class="stat-number">{{ unit_cost }}<small style="font-size:14px"> 元/m³</small></div>
+            <div class="stat-label">单位处理成本</div>
+            <i class="bi bi-currency-yen stat-icon"></i>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+        <div class="card h-100">
+            <div class="card-body text-center d-flex flex-column justify-content-center">
+                <div class="text-muted small">待处理报警</div>
+                <div class="display-6 fw-bold text-danger">{{ pending_alarms }}</div>
+                <a href="{{ url_for('alarm_list') }}" class="btn btn-sm btn-outline-danger mt-2">查看报警 <i class="bi bi-arrow-right"></i></a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6 col-xl-3">
+        <div class="card h-100">
+            <div class="card-body text-center d-flex flex-column justify-content-center">
+                <div class="text-muted small">快捷操作</div>
+                <div class="d-flex gap-2 justify-content-center mt-2 flex-wrap">
+                    <a href="{{ url_for('water_add') }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-plus-circle"></i> 水质录入</a>
+                    <a href="{{ url_for('production_add') }}" class="btn btn-sm btn-outline-success"><i class="bi bi-plus-circle"></i> 运行记录</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <!-- 水质趋势 -->
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-graph-up"></i> 出厂水浊度趋势（最近10次）</span>
+            </div>
+            <div class="card-body">
+                <div id="qualityTrendChart" class="chart-container"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 设备状态 -->
+    <div class="col-lg-4">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-pie-chart"></i> 设备状态分布</div>
+            <div class="card-body">
+                <div id="deviceStatusChart" class="chart-container-sm"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 最近报警 -->
+<div class="row g-3 mt-2">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-exclamation-triangle text-danger"></i> 最近报警</span>
+                <a href="{{ url_for('alarm_list') }}" class="btn btn-sm btn-outline-secondary">查看全部</a>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>级别</th>
+                                <th>来源</th>
+                                <th>描述</th>
+                                <th>状态</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for alarm in recent_alarms %}
+                            <tr>
+                                <td class="text-nowrap">{{ alarm.created_at.strftime('%m-%d %H:%M') }}</td>
+                                <td>
+                                    {% if alarm.alarm_level == '紧急' %}
+                                    <span class="badge bg-danger">紧急</span>
+                                    {% elif alarm.alarm_level == '重要' %}
+                                    <span class="badge bg-warning text-dark">重要</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary">一般</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ alarm.source }}</td>
+                                <td>{{ alarm.description }}</td>
+                                <td>
+                                    {% if alarm.status == 'pending' %}
+                                    <span class="badge bg-danger">待处理</span>
+                                    {% elif alarm.status == 'confirmed' %}
+                                    <span class="badge bg-warning text-dark">已确认</span>
+                                    {% else %}
+                                    <span class="badge bg-success">已关闭</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="5" class="text-center text-muted py-3">暂无报警记录</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// 水质趋势图
+(function() {
+    var chart = echarts.init(document.getElementById('qualityTrendChart'));
+    var labels = [{% for r in quality_trend %}'{{ r.monitor_time.strftime("%m-%d %H:%M") }}'{% if not loop.last %},{% endif %}{% endfor %}];
+    var values = [{% for r in quality_trend %}{{ r.turbidity }}{% if not loop.last %},{% endif %}{% endfor %}];
+    chart.setOption({
+        tooltip: { trigger: 'axis' },
+        grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+        xAxis: { type: 'category', data: labels, axisLabel: { rotate: 30, fontSize: 11 } },
+        yAxis: { type: 'value', name: 'NTU', min: 0 },
+        series: [{
+            data: values, type: 'line', smooth: true,
+            lineStyle: { color: '#0d6efd', width: 2 },
+            areaStyle: { color: 'rgba(13,110,253,0.1)' },
+            symbol: 'circle', symbolSize: 6,
+            markLine: {
+                data: [{ yAxis: 1.0, label: { formatter: '标准 ≤ 1.0' } }],
+                lineStyle: { color: '#dc3545', type: 'dashed' }
+            }
+        }]
+    });
+    window.addEventListener('resize', function() { chart.resize(); });
+})();
+
+// 设备状态图
+(function() {
+    var chart = echarts.init(document.getElementById('deviceStatusChart'));
+    var data = [
+        {% for label, count in device_status_data.items() %}
+        { value: {{ count }}, name: '{{ label }}' },
+        {% endfor %}
+    ];
+    chart.setOption({
+        tooltip: { trigger: 'item', formatter: '{b}: {c} 台 ({d}%)' },
+        series: [{
+            type: 'pie', radius: ['40%', '65%'], center: ['50%', '50%'],
+            label: { show: true, formatter: '{b}\n{c} 台' },
+            data: data,
+            color: ['#28a745', '#6c757d', '#dc3545', '#ffc107'],
+            emphasis: { itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0,0,0,0.5)' } }
+        }]
+    });
+    window.addEventListener('resize', function() { chart.resize(); });
+})();
+</script>
+{% endblock %}
