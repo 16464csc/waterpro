@@ -1,0 +1,424 @@
+{% extends "base.html" %}
+{% block title %}区域用水实时监控 - 水厂智慧管理平台{% endblock %}
+{% block page_title %}<i class="bi bi-droplet"></i> 区域用水实时监控{% endblock %}
+{% block content %}
+
+<style>
+.area-card {
+    border-radius: 10px;
+    padding: 16px;
+    color: #fff;
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.2s;
+}
+.area-card:hover {
+    transform: translateY(-2px);
+}
+.area-card .area-icon {
+    position: absolute;
+    right: 12px;
+    top: 12px;
+    font-size: 36px;
+    opacity: 0.2;
+}
+.area-card .area-name {
+    font-size: 13px;
+    opacity: 0.9;
+    margin-bottom: 4px;
+}
+.area-card .area-value {
+    font-size: 22px;
+    font-weight: 700;
+}
+.area-card .area-sub {
+    font-size: 12px;
+    opacity: 0.75;
+    margin-top: 2px;
+}
+.area-card .flow-indicator {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 4px;
+    animation: pulse 1.5s infinite;
+}
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+}
+.bg-area-a { background: linear-gradient(135deg, #0288d1, #4fc3f7); }
+.bg-area-b { background: linear-gradient(135deg, #2e7d32, #66bb6a); }
+.bg-area-c { background: linear-gradient(135deg, #e65100, #ffa726); }
+.bg-area-d { background: linear-gradient(135deg, #6a1b9a, #ce93d8); }
+.bg-area-total { background: linear-gradient(135deg, #01579b, #03a9f4); }
+</style>
+
+<!-- 时间/区域选择 -->
+<div class="row g-3 mb-3">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body d-flex align-items-center gap-3 py-2">
+                <label class="text-nowrap small fw-bold">监测区域：</label>
+                <select id="areaSelect" class="form-select form-select-sm" onchange="refreshAreaChart()">
+                    <option value="">全部区域</option>
+                    {% for a in areas %}
+                    <option value="{{ a }}">{{ a }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body d-flex align-items-center gap-3 py-2">
+                <label class="text-nowrap small fw-bold">时间范围：</label>
+                <select id="hoursSelect" class="form-select form-select-sm" onchange="refreshAreaChart()">
+                    <option value="1">最近 1 小时</option>
+                    <option value="6">最近 6 小时</option>
+                    <option value="12">最近 12 小时</option>
+                    <option value="24">最近 24 小时</option>
+                    <option value="72" selected>最近 3 天</option>
+                    <option value="72">最近 3 天</option>
+                    <option value="168">最近 7 天</option>
+                </select>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body d-flex align-items-center gap-3 py-2">
+                <label class="text-nowrap small fw-bold">数据显示：</label>
+                <select id="metricSelect" class="form-select form-select-sm" onchange="refreshAreaChart()">
+                    <option value="usage">用水量 (m³)</option>
+                    <option value="flow">瞬时流量 (m³/h)</option>
+                    <option value="pressure">水压 (MPa)</option>
+                </select>
+                <span class="badge bg-success ms-auto" id="liveBadge">
+                    <i class="bi bi-circle-fill" style="font-size: 8px; animation: pulse 1.5s infinite;"></i> 实时
+                </span>
+                <a href="{{ url_for('export_water_usage') }}" class="btn btn-sm btn-outline-success ms-2">
+                    <i class="bi bi-download"></i> 导出
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 区域实时卡片 -->
+<div class="row g-3 mb-4" id="areaCards">
+    {% for a in areas %}
+    {% set colors = ['bg-area-a', 'bg-area-b', 'bg-area-c', 'bg-area-d', 'bg-area-total'] %}
+    <div class="col-md-6 col-xl">
+        <div class="area-card {{ colors[loop.index0] }}">
+            <i class="bi bi-droplet-half area-icon"></i>
+            <div class="area-name">{{ a }}</div>
+            <div class="area-value" id="usage-{{ loop.index0 }}">-- <small style="font-size:13px">m³</small></div>
+            <div class="area-sub">
+                <span class="flow-indicator" style="background: #fff;"></span>
+                瞬时流量: <span id="flow-{{ loop.index0 }}">--</span> m³/h
+                &nbsp;|&nbsp; 水压: <span id="pressure-{{ loop.index0 }}">--</span> MPa
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- 趋势图 -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-up"></i> 用水趋势曲线</span>
+        <div>
+            <button class="btn btn-sm btn-outline-secondary" onclick="toggleAutoRefresh()" id="autoRefreshBtn">
+                <i class="bi bi-pause-fill"></i> 暂停刷新
+            </button>
+        </div>
+    </div>
+    <div class="card-body">
+        <div id="usageChart" class="chart-container"></div>
+    </div>
+</div>
+
+<!-- 用水统计摘要 -->
+<div class="row g-3 mt-2">
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-bar-chart"></i> 各区域今日累计用水</div>
+            <div class="card-body">
+                <div id="todayUsageChart" class="chart-container-sm"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-table"></i> 区域用水明细</div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0" id="areaDetailTable">
+                        <thead>
+                            <tr>
+                                <th>区域</th>
+                                <th>当前用水量 (m³)</th>
+                                <th>瞬时流量 (m³/h)</th>
+                                <th>水压 (MPa)</th>
+                                <th>更新时间</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for a in areas %}
+                            <tr>
+                                <td><strong>{{ a }}</strong></td>
+                                <td id="td-usage-{{ loop.index0 }}">--</td>
+                                <td id="td-flow-{{ loop.index0 }}">--</td>
+                                <td id="td-pressure-{{ loop.index0 }}">--</td>
+                                <td id="td-time-{{ loop.index0 }}">--</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ========== 全局变量 ==========
+var chart = null;
+var todayChart = null;
+var autoRefresh = true;
+var refreshTimer = null;
+var areaNames = {{ areas | tojson }};
+
+// areaColors (保留但不用, 颜色已在各图表中直接指定)
+
+// ========== 初始化图表 ==========
+function initChart() {
+    initECharts(document.getElementById('usageChart'), function(c) {
+        chart = c;
+        c.setOption({
+            tooltip: {
+                trigger: 'axis',
+                formatter: function(params) {
+                    if (!params || params.length === 0) return '';
+                    var tip = '<strong>' + params[0].axisValue + '</strong><br/>';
+                    params.forEach(function(p) {
+                        tip += p.marker + ' ' + p.seriesName + ': ' + (p.value || 0) + '<br/>';
+                    });
+                    return tip;
+                }
+            },
+            legend: { data: areaNames, bottom: 0, type: 'scroll' },
+            grid: { left: '3%', right: '4%', bottom: '22%', top: '6%', containLabel: true },
+            xAxis: { type: 'category', data: [], axisLabel: { rotate: 30, fontSize: 10 } },
+            yAxis: { type: 'value', name: '用水量 (m³)' },
+            dataZoom: [
+                { type: 'inside', start: 0, end: 100 },
+                { type: 'slider', start: 0, end: 100, height: 20, bottom: 30 },
+            ],
+            series: areaNames.map(function(name) {
+                return { name: name, type: 'line', smooth: true, data: [], lineStyle: { width: 2 }, symbol: 'circle', symbolSize: 3 };
+            }),
+        });
+        console.log('[WaterUsage] Chart initialized');
+        // 图表初始化完成后加载数据
+        refreshAreaChart();
+        loadCurrentData();
+    });
+}
+
+function initTodayChart() {
+    initECharts(document.getElementById('todayUsageChart'), function(c) {
+        todayChart = c;
+        c.setOption({
+            tooltip: { trigger: 'item', formatter: '{b}: {c} m³ ({d}%)' },
+            series: [{
+                type: 'pie',
+                radius: ['35%', '60%'],
+                center: ['50%', '50%'],
+                label: { formatter: '{b}\n{c} m³', fontSize: 10 },
+                data: areaNames.map(function(name, i) {
+                    return { name: name, value: 0 };
+                }),
+                color: ['#0288d1', '#2e7d32', '#e65100', '#6a1b9a', '#01579b'],
+                emphasis: {
+                    itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0,0,0,0.3)' }
+                }
+            }]
+        });
+    });
+}
+
+// ========== 数据加载 ==========
+
+function refreshAreaChart() {
+    var area = document.getElementById('areaSelect').value;
+    var hours = document.getElementById('hoursSelect').value;
+    var metric = document.getElementById('metricSelect').value;
+
+    var metricNames = { usage: '用水量 (m³)', flow: '瞬时流量 (m³/h)', pressure: '水压 (MPa)' };
+
+    var url = '{{ url_for("water_usage_data") }}?hours=' + hours;
+    if (area) url += '&area=' + encodeURIComponent(area);
+
+    fetch(url)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (area) {
+                // 单个区域
+                chart.setOption({
+                    yAxis: { name: metricNames[metric] },
+                    series: [{
+                        name: area,
+                        type: 'line',
+                        smooth: true,
+                        data: data[metric] || [],
+                        lineStyle: { width: 2 },
+                        areaStyle: { opacity: 0.1 },
+                        symbol: 'circle', symbolSize: 3,
+                    }],
+                    xAxis: { data: data.labels },
+                });
+            } else {
+                // 全部区域 - 需要分别获取每个区域的数据
+                loadAllAreas(hours, metric, metricNames[metric]);
+            }
+        });
+}
+
+function loadAllAreas(hours, metric, metricName) {
+    var promises = areaNames.map(function(name) {
+        return fetch('{{ url_for("water_usage_data") }}?hours=' + hours + '&area=' + encodeURIComponent(name))
+            .then(function(r) { return r.json(); })
+            .catch(function(err) {
+                console.error('[WaterUsage] fetch error for', name, err);
+                return null;
+            });
+    });
+
+    Promise.all(promises).then(function(results) {
+        // 检查是否有数据
+        var hasData = results.some(function(r) { return r && r.labels && r.labels.length > 0; });
+        if (!hasData) {
+            if (chart) chart.setOption({
+                title: {
+                    show: true,
+                    text: '当前时间范围内暂无数据\n请选择更长时间范围',
+                    left: 'center',
+                    top: 'center',
+                    textStyle: { fontSize: 14, color: '#999' },
+                },
+                xAxis: { data: [] },
+                series: [],
+            });
+            return;
+        }
+        if (chart) chart.setOption({
+            title: { show: false },
+            yAxis: { name: metricName },
+            xAxis: { data: results[0].labels },
+            series: results.map(function(r, i) {
+                return {
+                    name: areaNames[i],
+                    type: 'line',
+                    smooth: true,
+                    data: r ? r[metric] || [] : [],
+                    lineStyle: { width: 2 },
+                    symbol: 'circle',
+                    symbolSize: 3,
+                };
+            }),
+        });
+    }).catch(function(err) {
+        console.error('[WaterUsage] loadAllAreas error:', err);
+    });
+}
+
+function loadCurrentData() {
+    fetch('{{ url_for("water_usage_current") }}')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (!data || data.length === 0) {
+                console.warn('[WaterUsage] No current data');
+                return;
+            }
+            data.forEach(function(item) {
+                var idx = areaNames.indexOf(item.area_name);
+                if (idx === -1) {
+                    console.warn('[WaterUsage] Unknown area:', item.area_name);
+                    return;
+                }
+                var usageEl = document.getElementById('usage-' + idx);
+                var flowEl = document.getElementById('flow-' + idx);
+                if (usageEl) usageEl.innerHTML = item.usage_amount + ' <small style="font-size:13px">m³</small>';
+                if (flowEl) flowEl.innerHTML = item.flow_rate;
+                var pressEl = document.getElementById('pressure-' + idx);
+                if (pressEl) pressEl.innerHTML = item.pressure;
+
+                var tdUsage = document.getElementById('td-usage-' + idx);
+                if (tdUsage) tdUsage.textContent = item.usage_amount;
+                var tdFlow = document.getElementById('td-flow-' + idx);
+                if (tdFlow) tdFlow.textContent = item.flow_rate;
+                var tdPress = document.getElementById('td-pressure-' + idx);
+                if (tdPress) tdPress.textContent = item.pressure;
+                var tdTime = document.getElementById('td-time-' + idx);
+                if (tdTime) tdTime.textContent = item.record_time;
+            });
+
+            // 更新今日用水饼图
+            if (todayChart) {
+                var todayData = data.map(function(item) {
+                    return { name: item.area_name, value: item.usage_amount };
+                });
+                todayChart.setOption({
+                    series: [{ data: todayData }]
+                });
+            }
+        }).catch(function(err) {
+            console.error('[WaterUsage] loadCurrentData error:', err);
+        });
+}
+
+// ========== 自动刷新控制 ==========
+
+function toggleAutoRefresh() {
+    autoRefresh = !autoRefresh;
+    var btn = document.getElementById('autoRefreshBtn');
+    var badge = document.getElementById('liveBadge');
+    if (autoRefresh) {
+        btn.innerHTML = '<i class="bi bi-pause-fill"></i> 暂停刷新';
+        btn.className = 'btn btn-sm btn-outline-secondary';
+        badge.innerHTML = '<i class="bi bi-circle-fill" style="font-size: 8px; animation: pulse 1.5s infinite;"></i> 实时';
+        startAutoRefresh();
+    } else {
+        btn.innerHTML = '<i class="bi bi-play-fill"></i> 继续刷新';
+        btn.className = 'btn btn-sm btn-outline-success';
+        badge.innerHTML = '<i class="bi bi-circle"></i> 已暂停';
+        if (refreshTimer) clearInterval(refreshTimer);
+    }
+}
+
+function startAutoRefresh() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(function() {
+        loadCurrentData();
+        refreshAreaChart();
+    }, 10000); // 每10秒刷新
+}
+
+// ========== 启动 ==========
+initChart();
+initTodayChart();
+refreshAreaChart();
+loadCurrentData();
+startAutoRefresh();
+
+window.addEventListener('resize', function() {
+    if (chart) chart.resize();
+    if (todayChart) todayChart.resize();
+});
+</script>
+{% endblock %}

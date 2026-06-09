@@ -58,13 +58,16 @@
 
 {% block extra_js %}
 <script>
-var chart = echarts.init(document.getElementById('energyChart'));
+var chart = null;
+	initECharts(document.getElementById("energyChart"), function(c) { chart = c; refreshChart(30); });
+
+	function refreshChart(document.getElementById('energyChart'));
 
 function refreshChart(days) {
     fetch('{{ url_for("production_energy_data") }}?days=' + days)
         .then(r => r.json())
         .then(data => {
-            chart.setOption({
+            if (chart) chart.setOption({
                 tooltip: { trigger: 'axis' },
                 legend: { data: ['总电耗', '总成本', '日产量'], bottom: 0 },
                 grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },

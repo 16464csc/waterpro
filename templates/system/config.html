@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}系统配置 - 水厂智慧管理平台{% endblock %}
+{% block page_title %}<i class="bi bi-gear"></i> 系统配置{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-list"></i> 系统参数配置</span>
+        <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">
+            <i class="bi bi-plus-lg"></i> 新增配置
+        </button>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>配置键</th>
+                        <th>配置值</th>
+                        <th>说明</th>
+                        <th style="width:160px">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for conf in configs %}
+                    <tr>
+                        <td><code>{{ conf.config_key }}</code></td>
+                        <td>{{ conf.config_value }}</td>
+                        <td class="text-muted">{{ conf.description }}</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal"
+                                    data-bs-target="#editModal{{ conf.id }}">
+                                <i class="bi bi-pencil"></i> 编辑
+                            </button>
+                            <form method="post" action="{{ url_for('system_config_delete', config_id=conf.id) }}"
+                                  style="display:inline" onsubmit="return confirm('确定删除此配置项？')">
+                                <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="text-center text-muted py-4">暂无配置项</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- 新增配置 Modal -->
+<div class="modal fade" id="addModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('system_config_add') }}">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">新增配置项</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">配置键 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" name="config_key" required
+                               placeholder="如：plant_name">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">配置值 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" name="config_value" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">说明</label>
+                        <input type="text" class="form-control" name="description"
+                               placeholder="配置项的用途说明">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">保存</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 编辑配置 Modals -->
+{% for conf in configs %}
+<div class="modal fade" id="editModal{{ conf.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('system_config_edit', config_id=conf.id) }}">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">编辑配置 - {{ conf.config_key }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">配置键</label>
+                        <input type="text" class="form-control" value="{{ conf.config_key }}" disabled>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">配置值 <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" name="config_value"
+                               value="{{ conf.config_value }}" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">说明</label>
+                        <input type="text" class="form-control" name="description"
+                               value="{{ conf.description }}">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">保存</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endblock %}

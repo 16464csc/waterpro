@@ -64,6 +64,15 @@ WATER_QUALITY_STANDARDS = [
 # 监测点位
 MONITOR_POINTS = ["进水口", "沉淀池出水", "滤池出水", "出厂水"]
 
+# 区域用水监测配置
+AREA_WATER_USAGE_CONFIG = [
+    {"area_name": "A区（东区居民区）", "base_usage": 3500, "base_flow": 150, "base_pressure": 0.35},
+    {"area_name": "B区（西区居民区）", "base_usage": 2800, "base_flow": 120, "base_pressure": 0.32},
+    {"area_name": "C区（工业区）", "base_usage": 4200, "base_flow": 180, "base_pressure": 0.40},
+    {"area_name": "D区（商业区）", "base_usage": 1800, "base_flow": 80, "base_pressure": 0.28},
+    {"area_name": "全厂总出水", "base_usage": 12300, "base_flow": 520, "base_pressure": 0.45},
+]
+
 # 报警规则
 ALARM_RULES = [
     {"rule_name": "进水 pH 异常", "alarm_type": "water_quality", "alarm_level": "重要", "condition_desc": "pH < 6.0 或 pH > 9.0", "is_active": 1},
@@ -88,15 +97,15 @@ SYSTEM_CONFIG = [
 ]
 
 # 生成历史日期的辅助函数
-def random_date(start_year=2025, end_year=2026):
+def random_date(start_year=2025, end_year=None):
     """生成范围内的随机日期"""
     start = datetime.date(start_year, 1, 1)
-    end = datetime.date(end_year, 6, 9)
+    end = datetime.date.today() if end_year is None else datetime.date(end_year, 6, 9)
     delta = end - start
     random_days = random.randint(0, delta.days)
     return start + datetime.timedelta(days=random_days)
 
-def random_datetime(start_year=2025, end_year=2026):
+def random_datetime(start_year=2025, end_year=None):
     """生成范围内的随机日期时间"""
     d = random_date(start_year, end_year)
     t = datetime.time(random.randint(0, 23), random.randint(0, 59), random.randint(0, 59))
@@ -163,7 +172,7 @@ def generate_device_maintenance(count=25):
         r["id"] = i + 1
     return records
 
-def generate_production_records(count=90):
+def generate_production_records(count=300):
     """生成生产运行记录"""
     records = []
     shifts = ["早班(08:00-16:00)", "中班(16:00-00:00)", "夜班(00:00-08:00)"]
@@ -344,6 +353,55 @@ def generate_operation_logs(count=30):
     return records
 
 
+def generate_area_water_usage():
+    """生成区域用水监测数据（从5月10日到当前日期，每2小时一条）"""
+    records = []
+    sid = 1
+    base_dt = datetime.datetime(2026, 5, 10, 0, 0, 0)
+    now = datetime.datetime.now()
+    total_hours = int((now - base_dt).total_seconds() / 3600) + 1
+    step_hours = 2         # 每2小时一条
+
+    for hour_offset in range(0, total_hours, step_hours):
+        dt = base_dt + datetime.timedelta(hours=hour_offset)
+        # 模拟用水峰谷：白天高，夜间低
+        hour = dt.hour
+        if 6 <= hour < 9:
+            peak_factor = random.uniform(1.2, 1.5)  # 早高峰
+        elif 11 <= hour < 14:
+            peak_factor = random.uniform(1.1, 1.3)  # 午间
+        elif 17 <= hour < 22:
+            peak_factor = random.uniform(1.3, 1.6)  # 晚高峰
+        elif 23 <= hour or hour < 5:
+            peak_factor = random.uniform(0.3, 0.6)  # 夜间低谷
+        else:
+            peak_factor = random.uniform(0.8, 1.1)  # 平段
+
+        for area in AREA_WATER_USAGE_CONFIG:
+            # 工业区夜间用水相对稳定
+            if "工业区" in area["area_name"] and (hour < 6 or hour >= 23):
+                area_factor = random.uniform(0.7, 0.85)
+            else:
+                area_factor = peak_factor
+
+            usage = round(area["base_usage"] / 12 * area_factor, 2)
+            flow = round(area["base_flow"] * area_factor, 2)
+            # 水压随用水量波动
+            pressure = round(area["base_pressure"] * (0.9 + area_factor * 0.1), 3)
+
+            records.append({
+                "id": sid,
+                "area_name": area["area_name"],
+                "usage_amount": usage,
+                "flow_rate": flow,
+                "pressure": pressure,
+                "record_time": dt.strftime("%Y-%m-%d %H:%M:%S"),
+            })
+            sid += 1
+
+    return records
+
+
 # ========== 写入 Excel ==========
 
 def write_excel():
@@ -427,7 +485,7 @@ def write_excel():
 
     # ===== Sheet 5: 水质监测记录 =====
     ws = wb.create_sheet("水质监测记录")
-    water_records = generate_water_quality_records(150)
+    water_records = generate_water_quality_records(300)
     cols = ["id", "point_name", "ph_value", "turbidity", "residual_chlorine", "cod", "ammonia_nitrogen", "total_bacteria", "monitor_time", "create_by"]
     write_sheet(ws, "水质监测记录", cols, water_records)
 
@@ -439,13 +497,13 @@ def write_excel():
 
     # ===== Sheet 7: 生产运行记录 =====
     ws = wb.create_sheet("生产运行记录")
-    prod_records = generate_production_records(90)
+    prod_records = generate_production_records(300)
     cols = ["id", "record_date", "shift", "team", "inlet_flow", "outlet_flow", "pac_dosage", "pam_dosage", "chlorine_dosage", "power_consumption", "operator", "remark"]
     write_sheet(ws, "生产运行记录", cols, prod_records)
 
     # ===== Sheet 8: 能耗数据 =====
     ws = wb.create_sheet("能耗数据")
-    energy_records = generate_energy_consumption(60)
+    energy_records = generate_energy_consumption(180)
     cols = ["id", "record_date", "total_power", "unit_power", "chemical_cost", "total_cost", "daily_output", "remark"]
     write_sheet(ws, "能耗数据", cols, energy_records)
 
@@ -476,6 +534,12 @@ def write_excel():
     ws = wb.create_sheet("系统配置")
     cols = ["config_key", "config_value", "description"]
     write_sheet(ws, "系统配置", cols, SYSTEM_CONFIG)
+
+    # ===== Sheet 14: 区域用水数据 =====
+    ws = wb.create_sheet("区域用水数据")
+    area_records = generate_area_water_usage()
+    cols = ["id", "area_name", "usage_amount", "flow_rate", "pressure", "record_time"]
+    write_sheet(ws, "区域用水数据", cols, area_records)
 
     # 保存
     output_path = "D:\\Code\\PythonWork\\waterpro\\水厂智慧平台_模拟数据.xlsx"

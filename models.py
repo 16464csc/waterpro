@@ -203,3 +203,16 @@ class SystemConfig(db.Model):
     config_key = db.Column(db.String(100), unique=True, nullable=False)
     config_value = db.Column(db.String(200))
     description = db.Column(db.String(200))
+
+
+class AreaWaterUsage(db.Model):
+    """区域用水量实时监测"""
+    __tablename__ = "area_water_usage"
+
+    id = db.Column(db.Integer, primary_key=True)
+    area_name = db.Column(db.String(50), nullable=False)      # 区域名称
+    usage_amount = db.Column(db.Float)                          # 累计用水量 (m³)
+    flow_rate = db.Column(db.Float)                             # 瞬时流量 (m³/h)
+    pressure = db.Column(db.Float)                              # 水压 (MPa)
+    record_time = db.Column(db.DateTime, nullable=False)        # 记录时间
+    created_at = db.Column(db.DateTime, default=db.func.now())

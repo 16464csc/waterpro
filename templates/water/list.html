@@ -21,6 +21,11 @@
                 <div class="col-auto">
                     <a href="{{ url_for('water_standards') }}" class="btn btn-sm btn-outline-secondary">标准配置</a>
                 </div>
+                <div class="col-auto">
+                    <a href="{{ url_for('export_water_quality') }}{% if point %}?point={{ point }}{% endif %}" class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-download"></i> 导出
+                    </a>
+                </div>
                 <div class="col-auto ms-auto">
                     <a href="{{ url_for('water_add') }}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> 新增记录</a>
                 </div>

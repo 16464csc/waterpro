@@ -21,6 +21,11 @@
                 <div class="col-auto">
                     <a href="{{ url_for('production_shift') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-calendar"></i> 排班表</a>
                 </div>
+                <div class="col-auto">
+                    <a href="{{ url_for('export_production') }}" class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-download"></i> 导出
+                    </a>
+                </div>
                 <div class="col-auto ms-auto">
                     <a href="{{ url_for('production_add') }}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> 新增记录</a>
                 </div>

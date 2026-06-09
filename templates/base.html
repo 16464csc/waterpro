@@ -24,8 +24,13 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link {% if request.path.startswith('/water') %}active{% endif %}" href="{{ url_for('water_list') }}">
+                    <a class="nav-link {% if request.path.startswith('/water') and not request.path.startswith('/water-usage') %}active{% endif %}" href="{{ url_for('water_list') }}">
                         <i class="bi bi-droplet-half"></i> 水质监测
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.path.startswith('/water-usage') %}active{% endif %}" href="{{ url_for('water_usage') }}">
+                        <i class="bi bi-droplet"></i> 区域用水
                     </a>
                 </li>
                 <li class="nav-item">
@@ -63,6 +68,11 @@
                 <li class="nav-item">
                     <a class="nav-link {% if request.path.startswith('/system/logs') %}active{% endif %}" href="{{ url_for('system_logs') }}">
                         <i class="bi bi-journal-text"></i> 操作日志
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.path.startswith('/system/config') %}active{% endif %}" href="{{ url_for('system_config') }}">
+                        <i class="bi bi-gear"></i> 系统配置
                     </a>
                 </li>
                 {% endif %}
@@ -118,7 +128,38 @@
     {% endif %}
 
     <script src="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.3/js/bootstrap.bundle.min.js"></script>
-    <script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.5.1/echarts.min.js"></script>
+    <script src="{{ url_for('static', filename='js/echarts.min.js') }}"></script>
+    <script>
+        // ECharts 本地加载失败时回退到 CDN
+        if (typeof echarts === 'undefined') {
+            var s = document.createElement('script');
+            s.src = 'https://cdn.bootcdn.net/ajax/libs/echarts/5.5.1/echarts.min.js';
+            s.onload = function() { window.dispatchEvent(new Event('echarts-loaded')); };
+            document.head.appendChild(s);
+        }
+        // 全局安全初始化 ECharts 工具函数
+        function initECharts(el, callback) {
+            if (!el || typeof echarts === 'undefined') {
+                if (el) el.innerHTML = '<div class="alert alert-warning m-2">图表组件加载中...</div>';
+                // 重试
+                var retries = 0;
+                var timer = setInterval(function() {
+                    retries++;
+                    if (typeof echarts !== 'undefined' && el) {
+                        clearInterval(timer);
+                        try { callback(echarts.init(el)); }
+                        catch(e) { console.error('ECharts init error:', e); }
+                    } else if (retries > 30) {
+                        clearInterval(timer);
+                        if (el) el.innerHTML = '<div class="alert alert-danger m-2">图表组件加载失败</div>';
+                    }
+                }, 500);
+                return;
+            }
+            try { callback(echarts.init(el)); }
+            catch(e) { console.error('ECharts init error:', e); }
+        }
+    </script>
     <script>
         // 侧边栏切换
         document.getElementById('sidebarToggle')?.addEventListener('click', function() {

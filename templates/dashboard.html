@@ -66,6 +66,11 @@
                 <div class="d-flex gap-2 justify-content-center mt-2 flex-wrap">
                     <a href="{{ url_for('water_add') }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-plus-circle"></i> 水质录入</a>
                     <a href="{{ url_for('production_add') }}" class="btn btn-sm btn-outline-success"><i class="bi bi-plus-circle"></i> 运行记录</a>
+                    {% if current_user.role == 'admin' %}
+                    <a href="{{ url_for('init_data_route') }}" class="btn btn-sm btn-outline-warning" onclick="return confirm('将重置所有数据并生成新模拟数据，确定吗？')">
+                        <i class="bi bi-arrow-repeat"></i> 生成模拟数据
+                    </a>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -155,49 +160,79 @@
 
 {% block extra_js %}
 <script>
+// 实时数据刷新（每30秒自动刷新统计数字）
+(function() {
+    function refreshStats() {
+        fetch('{{ url_for("dashboard_realtime") }}')
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                // 更新统计卡片
+                var cards = document.querySelectorAll('.stat-number');
+                if (cards.length >= 4) {
+                    cards[0].innerHTML = (data.daily_output || 0).toLocaleString() + '<small style="font-size:14px"> m³</small>';
+                    cards[1].innerHTML = (data.month_output || 0).toLocaleString() + '<small style="font-size:14px"> m³</small>';
+                    cards[4].innerHTML = (data.today_power || 0).toLocaleString() + '<small style="font-size:14px"> kWh</small>';
+                }
+                // 更新待处理报警数
+                var pendingEl = document.querySelector('.display-6.text-danger');
+                if (pendingEl) pendingEl.textContent = data.pending_alarms;
+                // 更新导航栏报警Badge
+                var badge = document.querySelector('.sidebar .badge.bg-danger');
+                if (badge) {
+                    badge.textContent = data.pending_alarms;
+                    badge.style.display = data.pending_alarms > 0 ? '' : 'none';
+                }
+            });
+    }
+    // 每30秒刷新一次
+    setInterval(refreshStats, 30000);
+})();
+
 // 水质趋势图
 (function() {
-    var chart = echarts.init(document.getElementById('qualityTrendChart'));
-    var labels = [{% for r in quality_trend %}'{{ r.monitor_time.strftime("%m-%d %H:%M") }}'{% if not loop.last %},{% endif %}{% endfor %}];
-    var values = [{% for r in quality_trend %}{{ r.turbidity }}{% if not loop.last %},{% endif %}{% endfor %}];
-    chart.setOption({
-        tooltip: { trigger: 'axis' },
-        grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
-        xAxis: { type: 'category', data: labels, axisLabel: { rotate: 30, fontSize: 11 } },
-        yAxis: { type: 'value', name: 'NTU', min: 0 },
-        series: [{
-            data: values, type: 'line', smooth: true,
-            lineStyle: { color: '#0d6efd', width: 2 },
-            areaStyle: { color: 'rgba(13,110,253,0.1)' },
-            symbol: 'circle', symbolSize: 6,
-            markLine: {
-                data: [{ yAxis: 1.0, label: { formatter: '标准 ≤ 1.0' } }],
-                lineStyle: { color: '#dc3545', type: 'dashed' }
-            }
-        }]
+    initECharts(document.getElementById('qualityTrendChart'), function(chart) {
+        var labels = [{% for r in quality_trend %}'{{ r.monitor_time.strftime("%m-%d %H:%M") }}'{% if not loop.last %},{% endif %}{% endfor %}];
+        var values = [{% for r in quality_trend %}{{ r.turbidity }}{% if not loop.last %},{% endif %}{% endfor %}];
+        chart.setOption({
+            tooltip: { trigger: 'axis' },
+            grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+            xAxis: { type: 'category', data: labels, axisLabel: { rotate: 30, fontSize: 11 } },
+            yAxis: { type: 'value', name: 'NTU', min: 0 },
+            series: [{
+                data: values, type: 'line', smooth: true,
+                lineStyle: { color: '#0d6efd', width: 2 },
+                areaStyle: { color: 'rgba(13,110,253,0.1)' },
+                symbol: 'circle', symbolSize: 6,
+                markLine: {
+                    data: [{ yAxis: 1.0, label: { formatter: '标准 ≤ 1.0' } }],
+                    lineStyle: { color: '#dc3545', type: 'dashed' }
+                }
+            }]
+        });
+        window.addEventListener('resize', function() { chart.resize(); });
     });
-    window.addEventListener('resize', function() { chart.resize(); });
 })();
 
 // 设备状态图
 (function() {
-    var chart = echarts.init(document.getElementById('deviceStatusChart'));
-    var data = [
-        {% for label, count in device_status_data.items() %}
-        { value: {{ count }}, name: '{{ label }}' },
-        {% endfor %}
-    ];
-    chart.setOption({
-        tooltip: { trigger: 'item', formatter: '{b}: {c} 台 ({d}%)' },
-        series: [{
-            type: 'pie', radius: ['40%', '65%'], center: ['50%', '50%'],
-            label: { show: true, formatter: '{b}\n{c} 台' },
-            data: data,
-            color: ['#28a745', '#6c757d', '#dc3545', '#ffc107'],
-            emphasis: { itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0,0,0,0.5)' } }
-        }]
+    initECharts(document.getElementById('deviceStatusChart'), function(chart) {
+        var data = [
+            {% for label, count in device_status_data.items() %}
+            { value: {{ count }}, name: '{{ label }}' },
+            {% endfor %}
+        ];
+        chart.setOption({
+            tooltip: { trigger: 'item', formatter: '{b}: {c} 台 ({d}%)' },
+            series: [{
+                type: 'pie', radius: ['40%', '65%'], center: ['50%', '50%'],
+                label: { show: true, formatter: '{b}\n{c} 台' },
+                data: data,
+                color: ['#28a745', '#6c757d', '#dc3545', '#ffc107'],
+                emphasis: { itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0,0,0,0.5)' } }
+            }]
+        });
+        window.addEventListener('resize', function() { chart.resize(); });
     });
-    window.addEventListener('resize', function() { chart.resize(); });
 })();
 </script>
 {% endblock %}

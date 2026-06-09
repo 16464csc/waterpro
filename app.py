@@ -18,6 +18,7 @@ from models import db, User, WaterQualityRecord, WaterQualityStandard
 from models import DeviceCategory, Device, DeviceMaintenance
 from models import ProductionRecord, EnergyConsumption, ShiftSchedule
 from models import AlarmRule, AlarmRecord, OperationLog, SystemConfig
+from models import AreaWaterUsage
 
 # ========== 初始化 ==========
 
@@ -216,6 +217,64 @@ def dashboard():
         device_status_data=device_status_data,
         recent_alarms=recent_alarms,
     )
+
+
+# ========== 区域用水实时监控 ==========
+
+@app.route("/water-usage")
+@login_required
+def water_usage():
+    """区域用水实时监控页面"""
+    areas = db.session.query(AreaWaterUsage.area_name).distinct().order_by(
+        AreaWaterUsage.area_name).all()
+    areas = [a[0] for a in areas]
+    return render_template("water_usage.html", areas=areas)
+
+
+@app.route("/water-usage/data")
+@login_required
+def water_usage_data():
+    """获取区域用水历史数据（用于图表展示）"""
+    area = request.args.get("area", "")
+    hours = request.args.get("hours", 24, type=int)
+
+    start_time = datetime.now() - timedelta(hours=hours)
+
+    query = AreaWaterUsage.query.filter(
+        AreaWaterUsage.record_time >= start_time
+    )
+    if area:
+        query = query.filter(AreaWaterUsage.area_name == area)
+
+    records = query.order_by(AreaWaterUsage.record_time.asc()).all()
+
+    return jsonify({
+        "labels": [r.record_time.strftime("%m-%d %H:%M") for r in records],
+        "usage": [r.usage_amount for r in records],
+        "flow": [r.flow_rate for r in records],
+        "pressure": [r.pressure for r in records],
+        "area_name": area or "全部区域",
+    })
+
+
+@app.route("/water-usage/current")
+@login_required
+def water_usage_current():
+    """获取各区域当前最新用水数据"""
+    distinct_areas = db.session.query(AreaWaterUsage.area_name).distinct().all()
+    result = []
+    for (area_name,) in distinct_areas:
+        latest = AreaWaterUsage.query.filter_by(area_name=area_name).order_by(
+            AreaWaterUsage.record_time.desc()).first()
+        if latest:
+            result.append({
+                "area_name": latest.area_name,
+                "usage_amount": latest.usage_amount,
+                "flow_rate": latest.flow_rate,
+                "pressure": latest.pressure,
+                "record_time": latest.record_time.strftime("%H:%M:%S"),
+            })
+    return jsonify(result)
 
 
 # ========== 水质监测 ==========
@@ -909,9 +968,554 @@ def system_logs():
     return render_template("system/logs.html", pagination=pagination)
 
 
+# ========== 系统配置管理 ==========
+
+@app.route("/system/config")
+@login_required
+@admin_required
+def system_config():
+    configs = SystemConfig.query.order_by(SystemConfig.id).all()
+    return render_template("system/config.html", configs=configs)
+
+
+@app.route("/system/config/add", methods=["POST"])
+@login_required
+@admin_required
+def system_config_add():
+    key = request.form.get("config_key", "").strip()
+    if SystemConfig.query.filter_by(config_key=key).first():
+        flash("配置键已存在", "danger")
+    else:
+        conf = SystemConfig(
+            config_key=key,
+            config_value=request.form.get("config_value", ""),
+            description=request.form.get("description", ""),
+        )
+        db.session.add(conf)
+        db.session.commit()
+        flash("配置项已添加", "success")
+    return redirect(url_for("system_config"))
+
+
+@app.route("/system/config/edit/<int:config_id>", methods=["POST"])
+@login_required
+@admin_required
+def system_config_edit(config_id):
+    conf = db.session.get(SystemConfig, config_id)
+    if conf:
+        conf.config_value = request.form.get("config_value", "")
+        conf.description = request.form.get("description", "")
+        db.session.commit()
+        flash("配置项已更新", "success")
+    return redirect(url_for("system_config"))
+
+
+@app.route("/system/config/delete/<int:config_id>", methods=["POST"])
+@login_required
+@admin_required
+def system_config_delete(config_id):
+    conf = db.session.get(SystemConfig, config_id)
+    if conf:
+        db.session.delete(conf)
+        db.session.commit()
+        flash("配置项已删除", "success")
+    return redirect(url_for("system_config"))
+
+
+# ========== 成本分析 ==========
+
+@app.route("/analysis/cost")
+@login_required
+def analysis_cost():
+    return render_template("analysis/cost.html")
+
+
+@app.route("/analysis/cost/data")
+@login_required
+def analysis_cost_data():
+    days = request.args.get("days", 90, type=int)
+    start_date = date.today() - timedelta(days=days)
+    records = EnergyConsumption.query.filter(
+        EnergyConsumption.record_date >= start_date
+    ).order_by(EnergyConsumption.record_date.asc()).all()
+    return jsonify({
+        "labels": [r.record_date.strftime("%m-%d") for r in records],
+        "total_power": [r.total_power for r in records],
+        "unit_power": [r.unit_power for r in records],
+        "chemical_cost": [r.chemical_cost for r in records],
+        "total_cost": [r.total_cost for r in records],
+        "daily_output": [r.daily_output for r in records],
+    })
+
+
+# ========== 设备状态快捷操作 ==========
+
+@app.route("/devices/status/<int:device_id>", methods=["POST"])
+@login_required
+def device_change_status(device_id):
+    device = db.session.get(Device, device_id)
+    if not device:
+        abort(404)
+    new_status = request.form.get("status", "running")
+    if new_status in ["running", "stopped", "fault", "maintenance"]:
+        device.status = new_status
+        db.session.commit()
+        flash(f"设备 {device.device_name} 状态已变更为: {new_status}", "success")
+    return redirect(request.referrer or url_for("device_list"))
+
+
+# ========== 数据导出 ==========
+
+@app.route("/export/water-quality")
+@login_required
+def export_water_quality():
+    """导出水质监测数据为 Excel"""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from io import BytesIO
+
+    point = request.args.get("point", "")
+    query = WaterQualityRecord.query
+    if point:
+        query = query.filter(WaterQualityRecord.point_name == point)
+    records = query.order_by(WaterQualityRecord.monitor_time.desc()).limit(5000).all()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "水质监测数据"
+
+    headers = ["ID", "监测点位", "pH值", "浊度(NTU)", "余氯(mg/L)",
+               "COD(mg/L)", "氨氮(mg/L)", "菌落总数(CFU/mL)", "监测时间", "录入人"]
+    header_fill = PatternFill(start_color="2B579A", end_color="2B579A", fill_type="solid")
+    header_font = Font(bold=True, color="FFFFFF")
+
+    for col, h in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center")
+
+    for row_idx, r in enumerate(records, 2):
+        ws.cell(row=row_idx, column=1, value=r.id)
+        ws.cell(row=row_idx, column=2, value=r.point_name)
+        ws.cell(row=row_idx, column=3, value=r.ph_value)
+        ws.cell(row=row_idx, column=4, value=r.turbidity)
+        ws.cell(row=row_idx, column=5, value=r.residual_chlorine)
+        ws.cell(row=row_idx, column=6, value=r.cod)
+        ws.cell(row=row_idx, column=7, value=r.ammonia_nitrogen)
+        ws.cell(row=row_idx, column=8, value=r.total_bacteria)
+        ws.cell(row=row_idx, column=9, value=r.monitor_time.strftime("%Y-%m-%d %H:%M") if r.monitor_time else "")
+        ws.cell(row=row_idx, column=10, value=r.create_by or "")
+
+    for col in range(1, len(headers) + 1):
+        ws.column_dimensions[ws.cell(row=1, column=col).column_letter].width = 18
+
+    output = BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    return send_file(
+        output,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=f"水质监测数据_{date.today().strftime('%Y%m%d')}.xlsx",
+    )
+
+
+@app.route("/export/production")
+@login_required
+def export_production():
+    """导出生产运行记录为 Excel"""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from io import BytesIO
+
+    records = ProductionRecord.query.order_by(ProductionRecord.record_date.desc()).limit(5000).all()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "生产运行记录"
+
+    headers = ["ID", "日期", "班次", "班组", "进水量", "出水量",
+               "PAC投加", "PAM投加", "加氯量", "电耗(kWh)", "操作人", "备注"]
+    header_fill = PatternFill(start_color="2B579A", end_color="2B579A", fill_type="solid")
+    header_font = Font(bold=True, color="FFFFFF")
+
+    for col, h in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center")
+
+    for row_idx, r in enumerate(records, 2):
+        ws.cell(row=row_idx, column=1, value=r.id)
+        ws.cell(row=row_idx, column=2, value=r.record_date.strftime("%Y-%m-%d") if r.record_date else "")
+        ws.cell(row=row_idx, column=3, value=r.shift or "")
+        ws.cell(row=row_idx, column=4, value=r.team or "")
+        ws.cell(row=row_idx, column=5, value=r.inlet_flow)
+        ws.cell(row=row_idx, column=6, value=r.outlet_flow)
+        ws.cell(row=row_idx, column=7, value=r.pac_dosage)
+        ws.cell(row=row_idx, column=8, value=r.pam_dosage)
+        ws.cell(row=row_idx, column=9, value=r.chlorine_dosage)
+        ws.cell(row=row_idx, column=10, value=r.power_consumption)
+        ws.cell(row=row_idx, column=11, value=r.operator or "")
+        ws.cell(row=row_idx, column=12, value=r.remark or "")
+
+    for col in range(1, len(headers) + 1):
+        ws.column_dimensions[ws.cell(row=1, column=col).column_letter].width = 16
+
+    output = BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    return send_file(
+        output,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=f"生产运行记录_{date.today().strftime('%Y%m%d')}.xlsx",
+    )
+
+
+@app.route("/export/water-usage")
+@login_required
+def export_water_usage():
+    """导出区域用水数据为 Excel"""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from io import BytesIO
+
+    hours = request.args.get("hours", 168, type=int)
+    start_time = datetime.now() - timedelta(hours=hours)
+    records = AreaWaterUsage.query.filter(
+        AreaWaterUsage.record_time >= start_time
+    ).order_by(AreaWaterUsage.record_time.asc()).all()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "区域用水数据"
+
+    headers = ["ID", "区域", "用水量(m³)", "瞬时流量(m³/h)", "水压(MPa)", "记录时间"]
+    header_fill = PatternFill(start_color="2B579A", end_color="2B579A", fill_type="solid")
+    header_font = Font(bold=True, color="FFFFFF")
+
+    for col, h in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center")
+
+    for row_idx, r in enumerate(records, 2):
+        ws.cell(row=row_idx, column=1, value=r.id)
+        ws.cell(row=row_idx, column=2, value=r.area_name)
+        ws.cell(row=row_idx, column=3, value=r.usage_amount)
+        ws.cell(row=row_idx, column=4, value=r.flow_rate)
+        ws.cell(row=row_idx, column=5, value=r.pressure)
+        ws.cell(row=row_idx, column=6, value=r.record_time.strftime("%Y-%m-%d %H:%M") if r.record_time else "")
+
+    for col in range(1, len(headers) + 1):
+        ws.column_dimensions[ws.cell(row=1, column=col).column_letter].width = 18
+
+    output = BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    return send_file(
+        output,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=f"区域用水数据_{date.today().strftime('%Y%m%d')}.xlsx",
+    )
+
+
+# ========== 仪表盘实时数据 API ==========
+
+@app.route("/dashboard/realtime")
+@login_required
+def dashboard_realtime():
+    """仪表盘实时数据刷新 API"""
+    today = date.today()
+    month_start = today.replace(day=1)
+
+    # 当日产水量
+    today_prod = ProductionRecord.query.filter(
+        ProductionRecord.record_date == today
+    ).first()
+    daily_output = today_prod.outlet_flow if today_prod else 0
+
+    # 当月累计产量
+    month_prod = ProductionRecord.query.filter(
+        ProductionRecord.record_date >= month_start
+    ).with_entities(func.sum(ProductionRecord.outlet_flow)).scalar() or 0
+
+    # 今日能耗
+    today_energy = EnergyConsumption.query.filter(
+        EnergyConsumption.record_date == today
+    ).first()
+    today_power = today_energy.total_power if today_energy else 0
+
+    # 待处理报警
+    pending_count = AlarmRecord.query.filter_by(status="pending").count()
+
+    # 各区域当前用水
+    areas_usage = []
+    distinct_areas = db.session.query(AreaWaterUsage.area_name).distinct().all()
+    for (area_name,) in distinct_areas:
+        latest = AreaWaterUsage.query.filter_by(area_name=area_name).order_by(
+            AreaWaterUsage.record_time.desc()).first()
+        if latest:
+            areas_usage.append({
+                "area_name": latest.area_name,
+                "usage_amount": latest.usage_amount,
+                "flow_rate": latest.flow_rate,
+            })
+
+    # 出厂水水质
+    latest_quality = WaterQualityRecord.query.filter_by(point_name="出厂水").order_by(
+        WaterQualityRecord.monitor_time.desc()).first()
+
+    return jsonify({
+        "daily_output": round(daily_output, 0),
+        "month_output": round(month_prod, 0),
+        "today_power": round(today_power, 0),
+        "pending_alarms": pending_count,
+        "areas_usage": areas_usage,
+        "latest_quality": {
+            "ph_value": latest_quality.ph_value if latest_quality else None,
+            "turbidity": latest_quality.turbidity if latest_quality else None,
+            "residual_chlorine": latest_quality.residual_chlorine if latest_quality else None,
+        } if latest_quality else None,
+        "update_time": datetime.now().strftime("%H:%M:%S"),
+    })
+
+
+# ========== 模拟数据生成器（应用内置） ==========
+
+def init_mock_data():
+    """应用启动时自动检查并生成模拟数据"""
+    import random
+    from datetime import datetime as dt_mod, timedelta as td_mod
+
+    # 如果已有用户数据则跳过
+    if User.query.count() > 0:
+        return
+
+    print("[Init] 检测到数据库为空，正在生成模拟数据...")
+
+    # 1. 用户
+    users_data = [
+        ("admin", "admin123", "张主任", "admin"),
+        ("zhangwei", "pass123", "张伟", "user"),
+        ("lina", "pass123", "李娜", "user"),
+        ("wanglei", "pass123", "王磊", "user"),
+        ("chenjing", "pass123", "陈静", "user"),
+    ]
+    for u in users_data:
+        user = User(username=u[0], real_name=u[2], role=u[3], phone="1380000" + str(random.randint(1000,9999)), is_active=True)
+        user.set_password(u[1])
+        db.session.add(user)
+    db.session.commit()
+
+    # 2. 设备分类
+    cats = ["水泵", "风机", "阀门", "加药设备", "仪表", "电气设备"]
+    for c in cats:
+        db.session.add(DeviceCategory(name=c, code=c.upper()[:5]))
+    db.session.commit()
+
+    # 3. 设备
+    devices_data = [
+        ("PUMP-001", "1# 进水泵", 1, "进水泵房", "running"),
+        ("PUMP-002", "2# 进水泵", 1, "进水泵房", "running"),
+        ("PUMP-005", "出厂加压泵", 1, "送水泵房", "running"),
+        ("FAN-001", "1# 曝气风机", 2, "生化池", "running"),
+        ("FAN-002", "2# 曝气风机", 2, "生化池", "fault"),
+        ("VALVE-001", "进水电动阀", 3, "进水口", "running"),
+        ("VALVE-002", "出水调节阀", 3, "出水口", "running"),
+        ("DOSING-001", "PAC 加药泵", 4, "加药间", "running"),
+        ("METER-001", "进水流量计", 5, "进水管道", "running"),
+        ("METER-002", "出水浊度仪", 5, "出水口", "running"),
+        ("ELECTRIC-001", "1#变频器", 6, "配电室", "running"),
+        ("ELECTRIC-002", "PLC 控制柜", 6, "中控室", "running"),
+    ]
+    for d in devices_data:
+        db.session.add(Device(device_code=d[0], device_name=d[1], category_id=d[2], location=d[3], status=d[4],
+                              model="标准型", manufacturer="国产"))
+    db.session.commit()
+
+    # 4. 水质标准
+    standards = [
+        ("ph_value", "pH 值", 6.5, 8.5),
+        ("turbidity", "浊度", 0, 1.0),
+        ("residual_chlorine", "余氯", 0.3, 4.0),
+        ("cod", "COD", 0, 15),
+        ("ammonia_nitrogen", "氨氮", 0, 0.5),
+        ("total_bacteria", "菌落总数", 0, 100),
+    ]
+    for s in standards:
+        db.session.add(WaterQualityStandard(indicator=s[0], indicator_name=s[1], min_value=s[2], max_value=s[3],
+                                             unit="mg/L", standard="GB 5749-2022"))
+    db.session.commit()
+
+    # 5. 水质记录（近60天，每天2条）
+    points = ["进水口", "沉淀池出水", "滤池出水", "出厂水"]
+    base = dt_mod.now() - td_mod(days=60)
+    for i in range(480):
+        t = base + td_mod(hours=i * 3)
+        point = points[i % 4]
+        wq = WaterQualityRecord(
+            point_name=point, monitor_time=t,
+            ph_value=round(random.uniform(6.8, 7.8), 2),
+            turbidity=round(random.uniform(0.1, 0.8), 3) if point != "进水口" else round(random.uniform(5, 30), 2),
+            residual_chlorine=round(random.uniform(0.3, 2.0), 3) if point == "出厂水" else round(random.uniform(0.05, 0.2), 3),
+            cod=round(random.uniform(3, 12), 1) if point != "进水口" else round(random.uniform(15, 50), 1),
+            ammonia_nitrogen=round(random.uniform(0.05, 0.4), 3) if point != "进水口" else round(random.uniform(1.0, 4.0), 3),
+            total_bacteria=random.randint(5, 80) if point == "出厂水" else random.randint(100, 800),
+            create_by="系统",
+        )
+        db.session.add(wq)
+        if i % 50 == 0:
+            db.session.flush()
+    db.session.commit()
+
+    # 6. 生产记录（近90天，每天3条）
+    base = dt_mod.now() - td_mod(days=90)
+    shifts = ["早班", "中班", "夜班"]
+    teams = ["甲班", "乙班", "丙班"]
+    for day in range(90):
+        d = (base + td_mod(days=day)).date()
+        for shift_idx in range(3):
+            pr = ProductionRecord(
+                record_date=d, shift=shifts[shift_idx], team=teams[day % 3],
+                inlet_flow=round(random.uniform(3500, 4800), 1),
+                outlet_flow=round(random.uniform(3400, 4700), 1),
+                pac_dosage=round(random.uniform(120, 200), 1),
+                pam_dosage=round(random.uniform(5, 15), 1),
+                chlorine_dosage=round(random.uniform(30, 60), 1),
+                power_consumption=round(random.uniform(1200, 1800), 1),
+                operator="系统",
+            )
+            db.session.add(pr)
+    db.session.commit()
+
+    # 7. 能耗记录（近90天，每天1条）
+    base = dt_mod.now() - td_mod(days=90)
+    for day in range(90):
+        d = (base + td_mod(days=day)).date()
+        output = random.uniform(10000, 14500)
+        ec = EnergyConsumption(
+            record_date=d,
+            total_power=round(random.uniform(3800, 5200), 1),
+            unit_power=round(random.uniform(0.28, 0.42), 4),
+            chemical_cost=round(random.uniform(0.05, 0.12), 4),
+            total_cost=round(random.uniform(0.35, 0.55), 4),
+            daily_output=round(output, 1),
+        )
+        db.session.add(ec)
+    db.session.commit()
+
+    # 8. 区域用水（近7天，每30分钟一条）
+    areas_config = [
+        ("A区（东区居民区）", 3500, 150, 0.35),
+        ("B区（西区居民区）", 2800, 120, 0.32),
+        ("C区（工业区）", 4200, 180, 0.40),
+        ("D区（商业区）", 1800, 80, 0.28),
+        ("全厂总出水", 12300, 520, 0.45),
+    ]
+    base = dt_mod.now() - td_mod(days=7)
+    sid = 0
+    for hour_offset in range(0, 7 * 24 * 2):  # 7天，每30分钟
+        t = base + td_mod(minutes=hour_offset * 30)
+        hour = t.hour
+        if 6 <= hour < 9:
+            peak = random.uniform(1.2, 1.5)
+        elif 17 <= hour < 22:
+            peak = random.uniform(1.3, 1.6)
+        elif 23 <= hour or hour < 5:
+            peak = random.uniform(0.3, 0.6)
+        else:
+            peak = random.uniform(0.8, 1.1)
+
+        for area_name, base_usage, base_flow, base_pressure in areas_config:
+            if "工业区" in area_name and (hour < 6 or hour >= 23):
+                factor = random.uniform(0.7, 0.85)
+            else:
+                factor = peak
+
+            sid += 1
+            usage = round(base_usage / 48 * factor, 2)
+            flow = round(base_flow * factor, 2)
+            pressure = round(base_pressure * (0.9 + factor * 0.1), 3)
+            db.session.add(AreaWaterUsage(
+                area_name=area_name, usage_amount=usage, flow_rate=flow,
+                pressure=pressure, record_time=t,
+            ))
+
+    db.session.commit()
+
+    # 9. 报警规则
+    rules = [
+        ("进水 pH 异常", "water_quality", "重要"),
+        ("出厂水浊度超标", "water_quality", "紧急"),
+        ("设备故障报警", "device", "紧急"),
+        ("产水量异常", "production", "一般"),
+    ]
+    for r in rules:
+        db.session.add(AlarmRule(rule_name=r[0], alarm_type=r[1], alarm_level=r[2],
+                                  condition_desc=r[0], is_active=True))
+    db.session.commit()
+
+    # 10. 报警记录
+    for i in range(20):
+        t = dt_mod.now() - td_mod(hours=random.randint(1, 168))
+        alarm_type = random.choice(["water_quality", "device", "production"])
+        level = random.choice(["紧急", "重要", "一般"])
+        status = random.choice(["pending", "confirmed", "resolved"])
+        ar = AlarmRecord(
+            alarm_type=alarm_type, alarm_level=level,
+            source="系统", description=f"模拟报警#{i+1}: {alarm_type}异常",
+            status=status, created_at=t,
+        )
+        db.session.add(ar)
+    db.session.commit()
+
+    # 11. 系统配置
+    defaults = [
+        ("plant_name", "城东水厂", "水厂名称"),
+        ("plant_capacity", "100000", "设计日处理能力(吨)"),
+        ("refresh_interval", "10", "刷新间隔(秒)"),
+        ("energy_unit_price", "0.85", "电价(元/度)"),
+    ]
+    for k, v, desc in defaults:
+        db.session.add(SystemConfig(config_key=k, config_value=v, description=desc))
+    db.session.commit()
+
+    print(f"[Init] 模拟数据生成完成！共生成 {User.query.count()} 用户, {Device.query.count()} 设备, "
+          f"{WaterQualityRecord.query.count()} 水质记录, {ProductionRecord.query.count()} 生产记录, "
+          f"{AreaWaterUsage.query.count()} 区域用水记录")
+
+
+@app.route("/init-data")
+def init_data_route():
+    """一键初始化/重置模拟数据"""
+    # 清空所有数据
+    for model in [AreaWaterUsage, AlarmRecord, AlarmRule, ShiftSchedule,
+                  EnergyConsumption, ProductionRecord, DeviceMaintenance,
+                  Device, DeviceCategory, WaterQualityRecord,
+                  WaterQualityStandard, SystemConfig, User]:
+        try:
+            model.query.delete()
+        except:
+            pass
+    db.session.commit()
+    init_mock_data()
+    return "<h2>✓ 模拟数据已生成！</h2><p>共 {} 条记录</p><a href='/dashboard'>返回仪表盘</a>".format(
+        User.query.count() + Device.query.count() + WaterQualityRecord.query.count()
+    )
+
+
 # ========== 主入口 ==========
 
 if __name__ == "__main__":
     with app.app_context():
         db.create_all()
+        init_mock_data()
     app.run(debug=True, host="0.0.0.0", port=5000)

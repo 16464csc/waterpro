@@ -1,7 +1,71 @@
 {% extends "base.html" %}
 {% block title %}数据分析{% endblock %}
 {% block page_title %}<i class="bi bi-bar-chart"></i> 数据分析{% endblock %}
+{% block extra_head %}
+<style>
+.analysis-card {
+    transition: transform 0.2s, box-shadow 0.2s;
+    cursor: pointer;
+    text-decoration: none;
+    color: inherit;
+    display: block;
+}
+.analysis-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    color: inherit;
+}
+.analysis-card .card-body {
+    text-align: center;
+    padding: 24px 16px;
+}
+.analysis-card .icon-wrap {
+    font-size: 36px;
+    margin-bottom: 8px;
+}
+</style>
+{% endblock %}
 {% block content %}
+
+<!-- 分析导航卡片 -->
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <a href="{{ url_for('analysis') }}" class="analysis-card card h-100 border-primary">
+            <div class="card-body">
+                <div class="icon-wrap text-primary"><i class="bi bi-bar-chart"></i></div>
+                <h6>综合分析</h6>
+                <small class="text-muted">产量、水质、设备综合分析</small>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-3">
+        <a href="{{ url_for('analysis_cost') }}" class="analysis-card card h-100 border-danger">
+            <div class="card-body">
+                <div class="icon-wrap text-danger"><i class="bi bi-currency-yen"></i></div>
+                <h6>成本分析</h6>
+                <small class="text-muted">吨水处理成本趋势分析</small>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-3">
+        <a href="{{ url_for('water_usage') }}" class="analysis-card card h-100 border-info">
+            <div class="card-body">
+                <div class="icon-wrap text-info"><i class="bi bi-droplet"></i></div>
+                <h6>区域用水</h6>
+                <small class="text-muted">各区域用水实时监控</small>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-3">
+        <a href="{{ url_for('water_trend', point='出厂水', indicator='turbidity') }}" class="analysis-card card h-100 border-success" target="_blank">
+            <div class="card-body">
+                <div class="icon-wrap text-success"><i class="bi bi-graph-up"></i></div>
+                <h6>水质趋势</h6>
+                <small class="text-muted">出厂水水质指标趋势</small>
+            </div>
+        </a>
+    </div>
+</div>
 
 <!-- 产量趋势 -->
 <div class="card">
@@ -57,13 +121,15 @@
 
 {% block extra_js %}
 <script>
+var prodChart = null, qualityChart = null, deviceChart = null;
+var alarmTypeChart = null, alarmLevelChart = null;
+
 // 产量趋势
-var prodChart = echarts.init(document.getElementById('prodChart'));
 function refreshProdChart(days) {
     fetch('{{ url_for("analysis_production") }}?days=' + days)
         .then(r => r.json())
         .then(data => {
-            prodChart.setOption({
+            if (prodChart) prodChart.setOption({
                 tooltip: { trigger: 'axis' },
                 legend: { data: ['进水量', '出水量', 'PAC投加'], bottom: 0 },
                 grid: { left: '3%', right: '4%', bottom: '18%', containLabel: true },
@@ -80,14 +146,30 @@ function refreshProdChart(days) {
             });
         });
 }
-refreshProdChart(30);
+
+// 安全初始化所有图表
+var chartInits = [
+    { id: 'prodChart', ref: 'prodChart' },
+    { id: 'qualityRateChart', ref: 'qualityChart' },
+    { id: 'deviceStatsChart', ref: 'deviceChart' },
+    { id: 'alarmTypeChart', ref: 'alarmTypeChart' },
+    { id: 'alarmLevelChart', ref: 'alarmLevelChart' },
+];
+chartInits.forEach(function(item) {
+    initECharts(document.getElementById(item.id), function(chart) {
+        if (item.ref === 'prodChart') { prodChart = chart; refreshProdChart(30); }
+        else if (item.ref === 'qualityChart') qualityChart = chart;
+        else if (item.ref === 'deviceChart') deviceChart = chart;
+        else if (item.ref === 'alarmTypeChart') alarmTypeChart = chart;
+        else if (item.ref === 'alarmLevelChart') alarmLevelChart = chart;
+    });
+});
 
 // 水质合格率
-var qualityChart = echarts.init(document.getElementById('qualityRateChart'));
 fetch('{{ url_for("analysis_quality_rate") }}')
     .then(r => r.json())
     .then(data => {
-        qualityChart.setOption({
+        if (qualityChart) qualityChart.setOption({
             tooltip: { trigger: 'item', formatter: '{b}: {c}%' },
             series: [{
                 type: 'pie', radius: ['40%', '65%'],
@@ -99,11 +181,10 @@ fetch('{{ url_for("analysis_quality_rate") }}')
     });
 
 // 设备统计
-var deviceChart = echarts.init(document.getElementById('deviceStatsChart'));
 fetch('{{ url_for("analysis_device_stats") }}')
     .then(r => r.json())
     .then(data => {
-        deviceChart.setOption({
+        if (deviceChart) deviceChart.setOption({
             tooltip: { trigger: 'axis' },
             legend: { bottom: 0 },
             grid: { left: '3%', right: '4%', bottom: '18%', containLabel: true },
@@ -117,11 +198,10 @@ fetch('{{ url_for("analysis_device_stats") }}')
     });
 
 // 报警类型统计
-var alarmTypeChart = echarts.init(document.getElementById('alarmTypeChart'));
 fetch('{{ url_for("analysis_alarm_stats") }}')
     .then(r => r.json())
     .then(data => {
-        alarmTypeChart.setOption({
+        if (alarmTypeChart) alarmTypeChart.setOption({
             title: { text: '报警类型分布', left: 'center', textStyle: { fontSize: 14 } },
             tooltip: { trigger: 'item', formatter: '{b}: {c} 次 ({d}%)' },
             series: [{
@@ -134,11 +214,10 @@ fetch('{{ url_for("analysis_alarm_stats") }}')
     });
 
 // 报警级别统计
-var alarmLevelChart = echarts.init(document.getElementById('alarmLevelChart'));
 fetch('{{ url_for("analysis_alarm_stats") }}')
     .then(r => r.json())
     .then(data => {
-        alarmLevelChart.setOption({
+        if (alarmLevelChart) alarmLevelChart.setOption({
             title: { text: '报警级别分布', left: 'center', textStyle: { fontSize: 14 } },
             tooltip: { trigger: 'item', formatter: '{b}: {c} 次 ({d}%)' },
             series: [{
@@ -151,11 +230,11 @@ fetch('{{ url_for("analysis_alarm_stats") }}')
     });
 
 window.addEventListener('resize', function() {
-    prodChart.resize();
-    qualityChart.resize();
-    deviceChart.resize();
-    alarmTypeChart.resize();
-    alarmLevelChart.resize();
+    if (prodChart) prodChart.resize();
+    if (qualityChart) qualityChart.resize();
+    if (deviceChart) deviceChart.resize();
+    if (alarmTypeChart) alarmTypeChart.resize();
+    if (alarmLevelChart) alarmLevelChart.resize();
 });
 </script>
 {% endblock %}

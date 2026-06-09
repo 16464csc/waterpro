@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}成本分析 - 水厂智慧管理平台{% endblock %}
+{% block page_title %}<i class="bi bi-currency-yen"></i> 成本分析{% endblock %}
+{% block content %}
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-up"></i> 吨水处理成本趋势</span>
+        <select id="costDays" class="form-select form-select-sm d-inline-block w-auto" onchange="refreshCostChart(this.value)">
+            <option value="30">近30天</option>
+            <option value="60">近60天</option>
+            <option value="90" selected>近90天</option>
+            <option value="180">近180天</option>
+        </select>
+    </div>
+    <div class="card-body">
+        <div id="costChart" class="chart-container"></div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-lightning"></i> 电耗与产量对比</div>
+            <div class="card-body">
+                <div id="energyChart" class="chart-container-sm"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-pie-chart"></i> 成本构成分析</div>
+            <div class="card-body">
+                <div id="costPieChart" class="chart-container-sm"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><i class="bi bi-table"></i> 能耗数据明细</div>
+    <div class="card-body p-0">
+        <div class="table-responsive" style="max-height:400px; overflow-y:auto">
+            <table class="table table-hover mb-0" id="costTable">
+                <thead>
+                    <tr>
+                        <th>日期</th>
+                        <th>总电耗 (kWh)</th>
+                        <th>单位电耗 (kWh/m³)</th>
+                        <th>药耗成本 (元/m³)</th>
+                        <th>总成本 (元/m³)</th>
+                        <th>日产量 (m³)</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+var costChart = null, energyChart = null, costPieChart = null;
+var chartsReady = 0;
+function tryRefreshCost() {
+    chartsReady++;
+    if (chartsReady >= 3) refreshCostChart(90);
+}
+initECharts(document.getElementById('costChart'), function(c) { costChart = c; tryRefreshCost(); });
+initECharts(document.getElementById('energyChart'), function(c) { energyChart = c; tryRefreshCost(); });
+initECharts(document.getElementById('costPieChart'), function(c) { costPieChart = c; tryRefreshCost(); });
+
+function refreshCostChart(days) {
+    fetch('{{ url_for("analysis_cost_data") }}?days=' + days)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            // 成本趋势
+            if (costChart) costChart.setOption({
+                tooltip: { trigger: 'axis' },
+                legend: { data: ['总成本(元/m³)', '单位电耗(kWh/m³)', '药耗成本(元/m³)'], bottom: 0 },
+                grid: { left: '3%', right: '4%', bottom: '18%', containLabel: true },
+                xAxis: { type: 'category', data: data.labels, axisLabel: { rotate: 45, fontSize: 10 } },
+                yAxis: { type: 'value', name: '成本/单耗' },
+                series: [
+                    { name: '总成本(元/m³)', type: 'line', smooth: true, data: data.total_cost, color: '#dc3545',
+                      lineStyle: { width: 2 }, symbol: 'circle', symbolSize: 3 },
+                    { name: '单位电耗(kWh/m³)', type: 'line', smooth: true, data: data.unit_power, color: '#ffc107',
+                      lineStyle: { width: 2 }, symbol: 'diamond', symbolSize: 3 },
+                    { name: '药耗成本(元/m³)', type: 'line', smooth: true, data: data.chemical_cost, color: '#0d6efd',
+                      lineStyle: { width: 2 }, symbol: 'triangle', symbolSize: 3 },
+                ]
+            });
+
+            // 电耗与产量
+            if (energyChart) energyChart.setOption({
+                tooltip: { trigger: 'axis' },
+                legend: { data: ['总电耗', '日产量'], bottom: 0 },
+                grid: { left: '3%', right: '4%', bottom: '18%', containLabel: true },
+                xAxis: { type: 'category', data: data.labels, axisLabel: { rotate: 45, fontSize: 9 } },
+                yAxis: [
+                    { type: 'value', name: 'kWh' },
+                    { type: 'value', name: 'm³' },
+                ],
+                series: [
+                    { name: '总电耗', type: 'bar', data: data.total_power, color: '#0d6efd',
+                      itemStyle: { borderRadius: [3,3,0,0] } },
+                    { name: '日产量', type: 'line', yAxisIndex: 1, data: data.daily_output, color: '#198754',
+                      smooth: true, symbol: 'circle', symbolSize: 3 },
+                ]
+            });
+
+            // 成本构成（取平均值）
+            var avgPower = data.total_power.reduce(function(a,b) { return a + b; }, 0) / data.total_power.length;
+            var avgChem = data.chemical_cost.reduce(function(a,b) { return a + b; }, 0) / data.chemical_cost.length;
+            var avgWater = data.unit_power.reduce(function(a,b) { return a + b; }, 0) / data.unit_power.length;
+            // 估算电费占比
+            var powerCost = avgWater * 0.85; // 按0.85元/度
+            var chemCost = avgChem;
+            var otherCost = (data.total_cost.reduce(function(a,b) { return a+b; },0) / data.total_cost.length) - powerCost - chemCost;
+
+            if (costPieChart) costPieChart.setOption({
+                tooltip: { trigger: 'item', formatter: '{b}: {c} (元/m³)' },
+                series: [{
+                    type: 'pie', radius: ['40%', '65%'],
+                    label: { formatter: '{b}\n{c} 元/m³' },
+                    data: [
+                        { name: '电费成本', value: Math.max(0, Math.round(powerCost * 100) / 100) },
+                        { name: '药剂成本', value: Math.max(0, Math.round(chemCost * 100) / 100) },
+                        { name: '其他成本', value: Math.max(0, Math.round(otherCost * 100) / 100) },
+                    ],
+                    color: ['#ffc107', '#0d6efd', '#6c757d'],
+                }]
+            });
+
+            // 填充表格
+            var tbody = document.querySelector('#costTable tbody');
+            tbody.innerHTML = '';
+            for (var i = data.labels.length - 1; i >= 0; i--) {
+                var row = '<tr>' +
+                    '<td>' + data.labels[i] + '</td>' +
+                    '<td>' + (data.total_power[i] || 0) + '</td>' +
+                    '<td>' + (data.unit_power[i] || 0) + '</td>' +
+                    '<td>' + (data.chemical_cost[i] || 0) + '</td>' +
+                    '<td>' + (data.total_cost[i] || 0) + '</td>' +
+                    '<td>' + (data.daily_output[i] || 0) + '</td>' +
+                    '</tr>';
+                tbody.innerHTML += row;
+            }
+        });
+}
+refreshCostChart(90);
+
+window.addEventListener('resize', function() {
+    costChart.resize();
+    energyChart.resize();
+    costPieChart.resize();
+});
+</script>
+{% endblock %}

@@ -12,6 +12,7 @@ from models import db, User, DeviceCategory, Device, DeviceMaintenance
 from models import WaterQualityRecord, WaterQualityStandard
 from models import ProductionRecord, EnergyConsumption, ShiftSchedule
 from models import AlarmRule, AlarmRecord, OperationLog, SystemConfig
+from models import AreaWaterUsage
 
 
 def get_cell_value(cell):
@@ -329,6 +330,28 @@ def import_system_config(ws):
     return count
 
 
+def import_area_water_usage(ws):
+    count = 0
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if not row[1]:
+            continue
+        from datetime import datetime as dt_mod
+        rec = AreaWaterUsage(
+            area_name=str(row[1]),
+            usage_amount=float(row[2]) if row[2] is not None else None,
+            flow_rate=float(row[3]) if row[3] is not None else None,
+            pressure=float(row[4]) if row[4] is not None else None,
+            record_time=parse_datetime(row[5]) or datetime.now(),
+        )
+        db.session.add(rec)
+        count += 1
+        if count % 200 == 0:
+            db.session.flush()
+    db.session.commit()
+    print(f"  区域用水数据: {count} 条")
+    return count
+
+
 def main():
     excel_path = "水厂智慧平台_模拟数据.xlsx"
     if not os.path.exists(excel_path):
@@ -350,7 +373,8 @@ def main():
         for model in [OperationLog, AlarmRecord, AlarmRule, ShiftSchedule,
                       EnergyConsumption, ProductionRecord, DeviceMaintenance,
                       Device, DeviceCategory, WaterQualityRecord,
-                      WaterQualityStandard, SystemConfig, User]:
+                      WaterQualityStandard, SystemConfig, User,
+                      AreaWaterUsage]:
             model.query.delete()
         db.session.commit()
         print("  完成")
@@ -371,6 +395,7 @@ def main():
             "报警记录": import_alarm_records,
             "操作日志": import_operation_logs,
             "系统配置": import_system_config,
+            "区域用水数据": import_area_water_usage,
         }
 
         total = 0

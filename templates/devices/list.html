@@ -56,15 +56,43 @@
                         <td>{{ d.model or '-' }}</td>
                         <td>{{ d.location or '-' }}</td>
                         <td>
-                            {% if d.status == 'running' %}
-                            <span class="badge bg-success"><span class="status-badge" style="background:#fff"></span> 运行</span>
-                            {% elif d.status == 'stopped' %}
-                            <span class="badge bg-secondary">停机</span>
-                            {% elif d.status == 'fault' %}
-                            <span class="badge bg-danger">故障</span>
-                            {% elif d.status == 'maintenance' %}
-                            <span class="badge bg-warning text-dark">维修</span>
-                            {% endif %}
+                            <div class="dropdown">
+                                {% if d.status == 'running' %}
+                                <button class="btn btn-sm btn-outline-success dropdown-toggle" data-bs-toggle="dropdown">
+                                    <span class="status-badge" style="background:#fff"></span> 运行
+                                </button>
+                                {% elif d.status == 'stopped' %}
+                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">
+                                    停机
+                                </button>
+                                {% elif d.status == 'fault' %}
+                                <button class="btn btn-sm btn-outline-danger dropdown-toggle" data-bs-toggle="dropdown">
+                                    故障
+                                </button>
+                                {% elif d.status == 'maintenance' %}
+                                <button class="btn btn-sm btn-outline-warning dropdown-toggle" data-bs-toggle="dropdown">
+                                    维修
+                                </button>
+                                {% endif %}
+                                <ul class="dropdown-menu">
+                                    <li><form method="post" action="{{ url_for('device_change_status', device_id=d.id) }}">
+                                        <input type="hidden" name="status" value="running">
+                                        <button type="submit" class="dropdown-item">运行</button>
+                                    </form></li>
+                                    <li><form method="post" action="{{ url_for('device_change_status', device_id=d.id) }}">
+                                        <input type="hidden" name="status" value="stopped">
+                                        <button type="submit" class="dropdown-item">停机</button>
+                                    </form></li>
+                                    <li><form method="post" action="{{ url_for('device_change_status', device_id=d.id) }}">
+                                        <input type="hidden" name="status" value="fault">
+                                        <button type="submit" class="dropdown-item">故障</button>
+                                    </form></li>
+                                    <li><form method="post" action="{{ url_for('device_change_status', device_id=d.id) }}">
+                                        <input type="hidden" name="status" value="maintenance">
+                                        <button type="submit" class="dropdown-item">维修</button>
+                                    </form></li>
+                                </ul>
+                            </div>
                         </td>
                         <td>{{ d.install_date.strftime('%Y-%m-%d') if d.install_date else '-' }}</td>
                         <td class="text-nowrap">
