@@ -1,0 +1,551 @@
+{% extends "base.html" %}
+{% block title %}水质趋势分析 - 水厂智慧管理平台{% endblock %}
+{% block page_title %}<i class="bi bi-graph-up"></i> 水质趋势分析{% endblock %}
+{% block extra_head %}
+<style>
+.stat-card {
+    text-align: center;
+    padding: 16px 12px;
+}
+.stat-card .stat-value {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+.stat-card .stat-label {
+    font-size: 13px;
+    color: #6c757d;
+    margin-top: 4px;
+}
+.stat-card .stat-unit {
+    font-size: 13px;
+    color: #6c757d;
+}
+.qualified { color: #198754; }
+.warning-color { color: #ffc107; }
+.danger-color { color: #dc3545; }
+.control-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+}
+.control-group .form-label {
+    margin-bottom: 0;
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.control-group .form-select,
+.control-group .form-select-sm {
+    min-width: 130px;
+}
+</style>
+{% endblock %}
+{% block content %}
+
+<!-- 统计卡片 -->
+<div class="row g-3 mb-3" id="statsRow">
+    <div class="col-md-3 col-6">
+        <div class="card stat-card h-100 border-0 shadow-sm">
+            <div class="stat-value qualified" id="statAvg">--</div>
+            <div class="stat-label">平均值</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card stat-card h-100 border-0 shadow-sm">
+            <div class="stat-value" id="statMax" style="color:#0d6efd">--</div>
+            <div class="stat-label">最大值</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card stat-card h-100 border-0 shadow-sm">
+            <div class="stat-value" id="statMin" style="color:#6f42c1">--</div>
+            <div class="stat-label">最小值</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card stat-card h-100 border-0 shadow-sm">
+            <div class="stat-value" id="statCount">--</div>
+            <div class="stat-label">样本数</div>
+        </div>
+    </div>
+</div>
+
+<!-- 控制栏 -->
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <div class="control-group">
+            <span class="form-label"><i class="bi bi-geo-alt"></i> 监测点位：</span>
+            <select id="selPoint" class="form-select form-select-sm" onchange="refreshTrend()">
+                {% for p in points %}
+                <option value="{{ p }}" {% if p == selected_point %}selected{% endif %}>{{ p }}</option>
+                {% endfor %}
+            </select>
+            <span class="form-label ms-3"><i class="bi bi-sliders"></i> 指标：</span>
+            <select id="selIndicator" class="form-select form-select-sm" onchange="refreshTrend()">
+                <option value="ph_value" {% if selected_indicator == 'ph_value' %}selected{% endif %}>pH 值</option>
+                <option value="turbidity" {% if selected_indicator == 'turbidity' %}selected{% endif %}>浊度 (NTU)</option>
+                <option value="residual_chlorine" {% if selected_indicator == 'residual_chlorine' %}selected{% endif %}>余氯 (mg/L)</option>
+                <option value="cod" {% if selected_indicator == 'cod' %}selected{% endif %}>COD (mg/L)</option>
+                <option value="ammonia_nitrogen" {% if selected_indicator == 'ammonia_nitrogen' %}selected{% endif %}>氨氮 (mg/L)</option>
+                <option value="total_bacteria" {% if selected_indicator == 'total_bacteria' %}selected{% endif %}>菌落总数 (CFU/mL)</option>
+            </select>
+            <span class="form-label ms-3"><i class="bi bi-calendar3"></i> 时间范围：</span>
+            <select id="selDays" class="form-select form-select-sm" onchange="refreshTrend()">
+                <option value="7">近7天</option>
+                <option value="30" selected>近30天</option>
+                <option value="60">近60天</option>
+                <option value="90">近90天</option>
+                <option value="180">近180天</option>
+            </select>
+            <span class="text-muted small ms-auto" id="standardInfo">标准范围：--</span>
+        </div>
+    </div>
+</div>
+
+<!-- 趋势图 -->
+<div class="card mb-3">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-up"></i> <span id="chartTitle">水质指标趋势</span></span>
+        <div>
+            <button class="btn btn-sm btn-outline-secondary" onclick="toggleDataZoom()" title="切换缩放模式">
+                <i class="bi bi-zoom-in"></i> 缩放
+            </button>
+            <button class="btn btn-sm btn-outline-secondary ms-1" onclick="resetChart()" title="重置视图">
+                <i class="bi bi-arrow-counterclockwise"></i> 重置
+            </button>
+        </div>
+    </div>
+    <div class="card-body">
+        <div id="trendChart" style="height:420px; width:100%;"></div>
+    </div>
+</div>
+
+<!-- 多指标对比 -->
+<div class="card mb-3">
+    <div class="card-header">
+        <span><i class="bi bi-layers"></i> 多指标对比</span>
+        <span class="text-muted small ms-2">选中多个指标查看对比趋势</span>
+    </div>
+    <div class="card-body">
+        <div class="mb-2">
+            {% set indicators = [
+                ('ph_value', 'pH 值', '#0d6efd'),
+                ('turbidity', '浊度', '#198754'),
+                ('residual_chlorine', '余氯', '#ffc107'),
+                ('cod', 'COD', '#dc3545'),
+                ('ammonia_nitrogen', '氨氮', '#6f42c1'),
+                ('total_bacteria', '菌落总数', '#20c997'),
+            ] %}
+            {% for key, label, color in indicators %}
+            <div class="form-check form-check-inline">
+                <input class="form-check-input multi-indicator-cb" type="checkbox"
+                       id="cb_{{ key }}" value="{{ key }}"
+                       data-label="{{ label }}" data-color="{{ color }}"
+                       {% if key == selected_indicator %}checked{% endif %}>
+                <label class="form-check-label" for="cb_{{ key }}">{{ label }}</label>
+            </div>
+            {% endfor %}
+            <button class="btn btn-sm btn-outline-primary ms-2" onclick="refreshMultiChart()">
+                <i class="bi bi-bar-chart"></i> 显示对比
+            </button>
+        </div>
+        <div id="multiChart" style="height:350px; width:100%;"></div>
+    </div>
+</div>
+
+<!-- 数据明细表 -->
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-table"></i> 水质数据明细</span>
+        <span class="text-muted small" id="tableInfo"></span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive" style="max-height:420px; overflow-y:auto">
+            <table class="table table-hover table-sm mb-0" id="trendTable">
+                <thead class="table-light">
+                    <tr>
+                        <th>监测时间</th>
+                        <th>监测点位</th>
+                        <th>pH 值</th>
+                        <th>浊度 (NTU)</th>
+                        <th>余氯 (mg/L)</th>
+                        <th>COD (mg/L)</th>
+                        <th>氨氮 (mg/L)</th>
+                        <th>菌落总数 (CFU/mL)</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+var trendChart = null, multiChart = null;
+var allRecords = [];  // 缓存完整数据用于多指标对比
+var dataZoomOn = false;
+
+// 初始化图表
+initECharts(document.getElementById('trendChart'), function(c) { trendChart = c; refreshTrend(); });
+initECharts(document.getElementById('multiChart'), function(c) { multiChart = c; refreshMultiChart(); });
+
+// ========== 主要趋势图 ==========
+
+function refreshTrend() {
+    var point = document.getElementById('selPoint').value;
+    var indicator = document.getElementById('selIndicator').value;
+    var days = document.getElementById('selDays').value;
+
+    fetch('{{ url_for("water_trend_data") }}?point=' + encodeURIComponent(point)
+        + '&indicator=' + indicator + '&days=' + days)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            allRecords = data.records || [];
+            renderTrendChart(data);
+            updateStats(data);
+            updateTable(data);
+            updateStandardInfo(data);
+            document.getElementById('chartTitle').textContent =
+                document.getElementById('selPoint').value + ' — ' + data.indicator_name + ' 趋势';
+        });
+}
+
+function renderTrendChart(data) {
+    if (!trendChart) return;
+
+    var values = data.values || [];
+    var labels = data.labels || [];
+    var hasStd = data.min_value !== null || data.max_value !== null;
+
+    // 构建系列
+    var series = [{
+        name: data.indicator_name,
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 4,
+        lineStyle: { width: 2, color: '#0d6efd' },
+        itemStyle: { color: '#0d6efd' },
+        areaStyle: {
+            color: {
+                type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+                colorStops: [
+                    { offset: 0, color: 'rgba(13,110,253,0.25)' },
+                    { offset: 1, color: 'rgba(13,110,253,0.02)' },
+                ]
+            }
+        },
+        data: values,
+        markLine: hasStd ? {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { type: 'dashed' },
+            data: []
+        } : undefined,
+        markArea: hasStd ? {
+            silent: true,
+            data: []
+        } : undefined,
+    }];
+
+    // 添加标准参考线/区域
+    if (hasStd) {
+        var markLineData = [];
+        var markAreaData = [];
+
+        if (data.max_value !== null) {
+            markLineData.push({
+                yAxis: data.max_value,
+                label: { formatter: '上限: ' + data.max_value, color: '#dc3545', fontSize: 11 },
+                lineStyle: { color: '#dc3545', type: 'dashed' },
+            });
+        }
+        if (data.min_value !== null) {
+            markLineData.push({
+                yAxis: data.min_value,
+                label: { formatter: '下限: ' + data.min_value, color: '#dc3545', fontSize: 11 },
+                lineStyle: { color: '#dc3545', type: 'dashed' },
+            });
+        }
+        // 标准区域
+        if (data.min_value !== null && data.max_value !== null) {
+            markAreaData.push([{
+                yAxis: data.min_value,
+                itemStyle: { color: 'rgba(25,135,84,0.08)' },
+                label: { show: true, position: 'insideTop', formatter: '达标区', color: '#198754', fontSize: 11 },
+            }, {
+                yAxis: data.max_value,
+            }]);
+        } else if (data.max_value !== null) {
+            // 只有上限（如浊度 < 1）
+            markAreaData.push([{
+                yAxis: 0,
+                itemStyle: { color: 'rgba(25,135,84,0.08)' },
+                label: { show: true, position: 'insideTop', formatter: '达标区', color: '#198754', fontSize: 11 },
+            }, {
+                yAxis: data.max_value,
+            }]);
+        }
+
+        if (markLineData.length > 0) {
+            series[0].markLine.data = markLineData;
+        }
+        if (markAreaData.length > 0) {
+            series[0].markArea.data = markAreaData;
+        }
+
+        // 超限点标记
+        var abnormalData = [];
+        for (var i = 0; i < values.length; i++) {
+            if (values[i] === null || values[i] === undefined) continue;
+            var isAbnormal = false;
+            if (data.max_value !== null && values[i] > data.max_value) isAbnormal = true;
+            if (data.min_value !== null && values[i] < data.min_value) isAbnormal = true;
+            if (isAbnormal) abnormalData.push({ value: values[i], coord: [labels[i], values[i]] });
+        }
+        if (abnormalData.length > 0) {
+            series.push({
+                name: '超标点',
+                type: 'scatter',
+                symbol: 'pin',
+                symbolSize: 28,
+                color: '#dc3545',
+                data: abnormalData.map(function(p) { return p.coord; }),
+                label: {
+                    show: true,
+                    formatter: function(params) { return params.value[1]; },
+                    color: '#dc3545',
+                    fontSize: 10,
+                    position: 'top',
+                },
+            });
+        }
+    }
+
+    // Y 轴自适应
+    var validValues = values.filter(function(v) { return v !== null && v !== undefined; });
+    var minVal = Math.min.apply(null, validValues);
+    var maxVal = Math.max.apply(null, validValues);
+    var padding = (maxVal - minVal) * 0.15 || (maxVal * 0.1) || 1;
+    var yMin = Math.max(0, minVal - padding);
+    var yMax = maxVal + padding;
+
+    trendChart.setOption({
+        tooltip: {
+            trigger: 'axis',
+            formatter: function(params) {
+                var p = params[0];
+                if (!p) return '';
+                var val = p.value;
+                var html = '<strong>' + p.name + '</strong><br/>'
+                    + data.indicator_name + ': <strong>' + (val !== null && val !== undefined ? val : '--') + '</strong>';
+                // 判断是否超标
+                if (val !== null && val !== undefined) {
+                    if (data.max_value !== null && val > data.max_value) {
+                        html += ' <span style="color:#dc3545">↑ 超标</span>';
+                    } else if (data.min_value !== null && val < data.min_value) {
+                        html += ' <span style="color:#dc3545">↓ 超标</span>';
+                    }
+                }
+                return html;
+            }
+        },
+        legend: {
+            data: [data.indicator_name, '超标点'],
+            bottom: 0,
+        },
+        grid: {
+            left: '3%',
+            right: '4%',
+            bottom: dataZoomOn ? '28%' : '12%',
+            containLabel: true,
+        },
+        xAxis: {
+            type: 'category',
+            data: labels,
+            axisLabel: { rotate: 45, fontSize: 10 },
+            boundaryGap: false,
+        },
+        yAxis: {
+            type: 'value',
+            name: data.indicator_name,
+            min: yMin,
+            max: yMax,
+        },
+        dataZoom: dataZoomOn ? [
+            { type: 'inside', start: 0, end: 100 },
+            { type: 'slider', start: 0, end: 100, bottom: 10, height: 20 },
+        ] : undefined,
+        series: series,
+    });
+    trendChart.resize();
+}
+
+// ========== 多指标对比 ==========
+
+function refreshMultiChart() {
+    if (!multiChart) return;
+
+    var point = document.getElementById('selPoint').value;
+    var days = document.getElementById('selDays').value;
+    var checked = document.querySelectorAll('.multi-indicator-cb:checked');
+
+    if (checked.length === 0) {
+        multiChart.clear();
+        multiChart.setOption({
+            title: { text: '请选择至少一个指标', left: 'center', textStyle: { fontSize: 14, color: '#999' } }
+        });
+        return;
+    }
+
+    // 从已缓存的 records 中取数据，如果缓存不够则重新请求
+    if (allRecords.length > 0 && allRecords[0].monitor_time) {
+        renderMultiChart(allRecords, checked, point);
+    } else {
+        // 重新获取包含完整字段的数据
+        fetch('{{ url_for("water_trend_data") }}?point=' + encodeURIComponent(point)
+            + '&days=' + days + '&all_fields=1')
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                renderMultiChart(data.records || [], checked, point);
+            });
+    }
+}
+
+function renderMultiChart(records, checked, point) {
+    if (!multiChart || records.length === 0) return;
+
+    var labels = records.map(function(r) {
+        var d = new Date(r.monitor_time);
+        return (d.getMonth()+1) + '-' + d.getDate() + ' ' + d.getHours() + ':' + (d.getMinutes()<10?'0':'') + d.getMinutes();
+    });
+
+    // 归一化显示（每个指标缩放到 0-100% 范围便于对比趋势）
+    var series = [];
+    checked.forEach(function(cb) {
+        var key = cb.value;
+        var label = cb.getAttribute('data-label');
+        var color = cb.getAttribute('data-color');
+        var values = records.map(function(r) { return r[key] !== undefined ? r[key] : null; });
+        series.push({
+            name: label,
+            type: 'line',
+            smooth: true,
+            symbol: 'circle',
+            symbolSize: 3,
+            lineStyle: { width: 1.5, color: color },
+            itemStyle: { color: color },
+            data: values,
+        });
+    });
+
+    multiChart.setOption({
+        tooltip: {
+            trigger: 'axis',
+            formatter: function(params) {
+                var html = '<strong>' + params[0].name + '</strong>';
+                params.forEach(function(p) {
+                    var val = p.value !== null && p.value !== undefined ? p.value : '--';
+                    html += '<br/>' + p.marker + ' ' + p.seriesName + ': ' + val;
+                });
+                return html;
+            }
+        },
+        legend: { data: series.map(function(s) { return s.name; }), bottom: 0 },
+        grid: { left: '3%', right: '4%', bottom: '18%', containLabel: true },
+        xAxis: { type: 'category', data: labels, axisLabel: { rotate: 45, fontSize: 9 } },
+        yAxis: { type: 'value', name: '指标值' },
+        series: series,
+    });
+    multiChart.resize();
+}
+
+// ========== 统计信息 ==========
+
+function updateStats(data) {
+    var values = (data.values || []).filter(function(v) { return v !== null && v !== undefined; });
+    if (values.length === 0) return;
+
+    var sum = values.reduce(function(a, b) { return a + b; }, 0);
+    var avg = sum / values.length;
+    var max = Math.max.apply(null, values);
+    var min = Math.min.apply(null, values);
+
+    document.getElementById('statAvg').textContent = avg.toFixed(2);
+    document.getElementById('statMax').textContent = max.toFixed(2);
+    document.getElementById('statMin').textContent = min.toFixed(2);
+    document.getElementById('statCount').textContent = values.length;
+}
+
+function updateStandardInfo(data) {
+    var el = document.getElementById('standardInfo');
+    if (data.min_value !== null && data.max_value !== null) {
+        el.innerHTML = '<span class="text-success"><i class="bi bi-check-circle"></i> 标准范围：'
+            + data.min_value + ' ~ ' + data.max_value + '</span>';
+    } else if (data.max_value !== null) {
+        el.innerHTML = '<span class="text-success"><i class="bi bi-check-circle"></i> 标准上限：≤ ' + data.max_value + '</span>';
+    } else if (data.min_value !== null) {
+        el.innerHTML = '<span class="text-success"><i class="bi bi-check-circle"></i> 标准下限：≥ ' + data.min_value + '</span>';
+    } else {
+        el.innerHTML = '<span class="text-muted"><i class="bi bi-dash-circle"></i> 暂未配置标准范围</span>';
+    }
+}
+
+// ========== 数据表格 ==========
+
+function updateTable(data) {
+    var tbody = document.querySelector('#trendTable tbody');
+    tbody.innerHTML = '';
+    document.getElementById('tableInfo').textContent = '共 ' + (data.labels || []).length + ' 条记录';
+
+    if (!data.records || data.records.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-3">暂无数据</td></tr>';
+        return;
+    }
+
+    // 从后往前排列（最新在前）
+    var records = data.records.slice().reverse();
+    records.forEach(function(r) {
+        var time = r.monitor_time ? r.monitor_time.replace('T', ' ') : '--';
+        var row = '<tr' +
+            (r._abnormal ? ' class="table-danger"' : '') + '>' +
+            '<td>' + time + '</td>' +
+            '<td>' + (r.point_name || '--') + '</td>' +
+            '<td>' + (r.ph_value !== null ? r.ph_value : '--') + '</td>' +
+            '<td>' + (r.turbidity !== null ? r.turbidity : '--') + '</td>' +
+            '<td>' + (r.residual_chlorine !== null ? r.residual_chlorine : '--') + '</td>' +
+            '<td>' + (r.cod !== null ? r.cod : '--') + '</td>' +
+            '<td>' + (r.ammonia_nitrogen !== null ? r.ammonia_nitrogen : '--') + '</td>' +
+            '<td>' + (r.total_bacteria !== null ? r.total_bacteria : '--') + '</td>' +
+            '</tr>';
+        tbody.innerHTML += row;
+    });
+}
+
+// ========== 工具函数 ==========
+
+function toggleDataZoom() {
+    dataZoomOn = !dataZoomOn;
+    refreshTrend();
+}
+
+function resetChart() {
+    dataZoomOn = false;
+    document.getElementById('selPoint').selectedIndex = 0;
+    document.getElementById('selIndicator').selectedIndex = 0;
+    document.getElementById('selDays').value = '30';
+    refreshTrend();
+}
+
+// ========== 窗口自适应 ==========
+
+window.addEventListener('resize', function() {
+    if (trendChart) trendChart.resize();
+    if (multiChart) multiChart.resize();
+});
+</script>
+{% endblock %}

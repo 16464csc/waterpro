@@ -66,6 +66,17 @@ def inject_now():
     """所有模板可用当前时间"""
     return {"now": datetime.now()}
 
+import calendar as _calendar
+
+@app.template_global()
+def get_weekday(year, month, day):
+    """计算某天是星期几（0=周日, 1=周一, ..., 6=周六）"""
+    try:
+        # Python weekday(): 0=周一..6=周日 → 转为 0=周日..6=周六
+        return (date(year, month, day).weekday() + 1) % 7
+    except (ValueError, TypeError):
+        return 0
+
 
 # ========== 登录/注销 ==========
 
@@ -372,9 +383,26 @@ def water_delete(record_id):
 @app.route("/water/trend")
 @login_required
 def water_trend():
+    """水质趋势可视化页面"""
+    point = request.args.get("point", "出厂水")
+    indicator = request.args.get("indicator", "turbidity")
+
+    points = db.session.query(WaterQualityRecord.point_name).distinct().order_by(
+        WaterQualityRecord.point_name).all()
+    points = [p[0] for p in points]
+
+    return render_template("analysis/water_trend.html",
+        points=points, selected_point=point, selected_indicator=indicator)
+
+
+@app.route("/water/trend/data")
+@login_required
+def water_trend_data():
+    """水质趋势数据 JSON API"""
     point = request.args.get("point", "出厂水")
     indicator = request.args.get("indicator", "turbidity")
     days = request.args.get("days", 30, type=int)
+    all_fields = request.args.get("all_fields", 0, type=int)
 
     start_date = date.today() - timedelta(days=days)
     records = WaterQualityRecord.query.filter(
@@ -394,9 +422,32 @@ def water_trend():
     # 获取标准范围
     std = WaterQualityStandard.query.filter_by(indicator=indicator).first()
 
+    # 带异常标记的完整记录（用于数据表格和多指标对比）
+    record_list = []
+    for r in records:
+        val = getattr(r, indicator, None)
+        abnormal = False
+        if val is not None and std:
+            if std.max_value is not None and val > std.max_value:
+                abnormal = True
+            if std.min_value is not None and val < std.min_value:
+                abnormal = True
+        record_list.append({
+            "monitor_time": r.monitor_time.strftime("%Y-%m-%d %H:%M") if r.monitor_time else "",
+            "point_name": r.point_name,
+            "ph_value": r.ph_value,
+            "turbidity": r.turbidity,
+            "residual_chlorine": r.residual_chlorine,
+            "cod": r.cod,
+            "ammonia_nitrogen": r.ammonia_nitrogen,
+            "total_bacteria": r.total_bacteria,
+            "_abnormal": abnormal,
+        })
+
     return jsonify({
         "labels": labels,
         "values": values,
+        "records": record_list if all_fields else None,
         "indicator_name": indicator_names.get(indicator, indicator),
         "min_value": std.min_value if std else None,
         "max_value": std.max_value if std else None,
@@ -661,6 +712,7 @@ def production_energy_data():
         "labels": [r.record_date.strftime("%m-%d") for r in records],
         "power": [r.total_power for r in records],
         "unit_power": [r.unit_power for r in records],
+        "chemical_cost": [r.chemical_cost for r in records],
         "cost": [r.total_cost for r in records],
         "output": [r.daily_output for r in records],
     })
@@ -695,10 +747,163 @@ def production_shift():
             days_data[key] = {}
         days_data[key][s.shift] = s
 
+    # 计算前后月
+    if mon == 1:
+        prev_year, prev_mon = year - 1, 12
+    else:
+        prev_year, prev_mon = year, mon - 1
+    if mon == 12:
+        next_year, next_mon = year + 1, 1
+    else:
+        next_year, next_mon = year, mon + 1
+
+    days_in_month = _calendar.monthrange(year, mon)[1]
+
     return render_template("production/shift.html",
         schedules=schedules, days_data=days_data,
         year=year, month=mon, month_str=month,
+        prev_month="%04d-%02d" % (prev_year, prev_mon),
+        next_month="%04d-%02d" % (next_year, next_mon),
+        days_in_month=days_in_month,
+        schedule_count=len(schedules),
     )
+
+
+@app.route("/production/shift/get")
+@login_required
+def shift_get():
+    """获取单条排班记录"""
+    date_str = request.args.get("date", "")
+    shift = request.args.get("shift", "")
+    if not date_str or not shift:
+        return jsonify({"success": False, "message": "参数缺失"})
+
+    try:
+        d = datetime.strptime(date_str, "%Y-%m-%d").date()
+    except ValueError:
+        return jsonify({"success": False, "message": "日期格式错误"})
+
+    record = ShiftSchedule.query.filter_by(schedule_date=d, shift=shift).first()
+    if record:
+        return jsonify({
+            "id": record.id,
+            "schedule_date": record.schedule_date.strftime("%Y-%m-%d"),
+            "shift": record.shift,
+            "team_name": record.team_name or "",
+            "leader": record.leader or "",
+            "members": record.members or "",
+            "remark": record.remark or "",
+        })
+    return jsonify({"success": False, "message": "未找到记录"})
+
+
+@app.route("/production/shift/add", methods=["POST"])
+@login_required
+def shift_add():
+    """新增排班记录"""
+    date_str = request.form.get("schedule_date", "")
+    shift = request.form.get("shift", "")
+    team_name = request.form.get("team_name", "").strip()
+
+    if not date_str or not shift or not team_name:
+        return jsonify({"success": False, "message": "请填写完整信息"})
+
+    try:
+        d = datetime.strptime(date_str, "%Y-%m-%d").date()
+    except ValueError:
+        return jsonify({"success": False, "message": "日期格式错误"})
+
+    # 检查是否已存在同日期同班次的记录
+    existing = ShiftSchedule.query.filter_by(schedule_date=d, shift=shift).first()
+    if existing:
+        return jsonify({"success": False, "message": "该日期班次已有排班记录"})
+
+    record = ShiftSchedule(
+        schedule_date=d,
+        shift=shift,
+        team_name=team_name,
+        leader=request.form.get("leader", "").strip(),
+        members=request.form.get("members", "").strip(),
+        remark=request.form.get("remark", "").strip(),
+    )
+    db.session.add(record)
+    db.session.commit()
+
+    op = OperationLog(username=current_user.username, real_name=current_user.real_name,
+                      action="新增排班", detail=f"{d}/ {shift}/ {team_name}",
+                      ip_address=request.remote_addr or "127.0.0.1")
+    db.session.add(op)
+    db.session.commit()
+
+    return jsonify({"success": True, "id": record.id})
+
+
+@app.route("/production/shift/edit", methods=["POST"])
+@login_required
+def shift_edit():
+    """编辑排班记录"""
+    record_id = request.form.get("schedule_id", 0, type=int)
+    record = db.session.get(ShiftSchedule, record_id)
+    if not record:
+        return jsonify({"success": False, "message": "记录不存在"})
+
+    date_str = request.form.get("schedule_date", "")
+    shift = request.form.get("shift", "")
+    team_name = request.form.get("team_name", "").strip()
+
+    if not date_str or not shift or not team_name:
+        return jsonify({"success": False, "message": "请填写完整信息"})
+
+    try:
+        d = datetime.strptime(date_str, "%Y-%m-%d").date()
+    except ValueError:
+        return jsonify({"success": False, "message": "日期格式错误"})
+
+    # 检查同日期同班次冲突（排除自身）
+    existing = ShiftSchedule.query.filter(
+        ShiftSchedule.id != record_id,
+        ShiftSchedule.schedule_date == d,
+        ShiftSchedule.shift == shift,
+    ).first()
+    if existing:
+        return jsonify({"success": False, "message": "该日期班次已有其他排班记录"})
+
+    record.schedule_date = d
+    record.shift = shift
+    record.team_name = team_name
+    record.leader = request.form.get("leader", "").strip()
+    record.members = request.form.get("members", "").strip()
+    record.remark = request.form.get("remark", "").strip()
+    db.session.commit()
+
+    op = OperationLog(username=current_user.username, real_name=current_user.real_name,
+                      action="编辑排班", detail=f"#{record_id}: {d}/ {shift}/ {team_name}",
+                      ip_address=request.remote_addr or "127.0.0.1")
+    db.session.add(op)
+    db.session.commit()
+
+    return jsonify({"success": True})
+
+
+@app.route("/production/shift/delete", methods=["POST"])
+@login_required
+def shift_delete():
+    """删除排班记录"""
+    record_id = request.form.get("id", 0, type=int)
+    record = db.session.get(ShiftSchedule, record_id)
+    if not record:
+        return jsonify({"success": False, "message": "记录不存在"})
+
+    db.session.delete(record)
+    db.session.commit()
+
+    op = OperationLog(username=current_user.username, real_name=current_user.real_name,
+                      action="删除排班", detail=f"#{record_id} 排班记录已删除",
+                      ip_address=request.remote_addr or "127.0.0.1")
+    db.session.add(op)
+    db.session.commit()
+
+    return jsonify({"success": True})
 
 
 # ========== 报警管理 ==========
@@ -1410,6 +1615,31 @@ def init_mock_data():
             daily_output=round(output, 1),
         )
         db.session.add(ec)
+    db.session.commit()
+
+    # 7.5 排班表（当前月）
+    today_d = dt_mod.now()
+    teams_for_shift = ["甲班", "乙班", "丙班"]
+    leaders_for_shift = ["张三", "李四", "王五", "赵六", "钱七"]
+    shift_names = ["早班", "中班", "夜班"]
+    month_start = today_d.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    next_month = (month_start.replace(day=28) + td_mod(days=4)).replace(day=1)
+    day_count = (next_month - month_start).days
+    for day_offset in range(day_count):
+        d = (month_start + td_mod(days=day_offset)).date()
+        weekday = d.weekday()
+        # 每天生成2~3个班次
+        num_shifts = 3 if weekday < 5 else 2  # 周末少一个班
+        used_teams = random.sample(teams_for_shift, num_shifts)
+        for i in range(num_shifts):
+            db.session.add(ShiftSchedule(
+                schedule_date=d,
+                shift=shift_names[i],
+                team_name=used_teams[i],
+                leader=random.choice(leaders_for_shift),
+                members=",".join(random.sample(["工人A", "工人B", "工人C", "工人D", "工人E"], random.randint(2, 4))),
+                remark="" if random.random() > 0.3 else random.choice(["正常运转", "设备轮换", "高峰供水", "节能模式"]),
+            ))
     db.session.commit()
 
     # 8. 区域用水（近7天，每30分钟一条）

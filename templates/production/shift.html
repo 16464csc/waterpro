@@ -1,62 +1,370 @@
 {% extends "base.html" %}
-{% block title %}排班管理{% endblock %}
+{% block title %}排班管理 - 水厂智慧管理平台{% endblock %}
 {% block page_title %}<i class="bi bi-calendar"></i> 排班表{% endblock %}
+{% block extra_head %}
+<style>
+.shift-table th {
+    text-align: center;
+    vertical-align: middle;
+    background-color: #f8f9fa;
+    font-size: 14px;
+}
+.shift-table td {
+    vertical-align: middle;
+    text-align: center;
+    height: 70px;
+    font-size: 13px;
+}
+.shift-table .day-num {
+    font-size: 18px;
+    font-weight: 700;
+}
+.shift-table .day-weekend {
+    color: #dc3545;
+}
+.shift-table .day-today {
+    background-color: #fff3cd !important;
+}
+.shift-cell {
+    min-width: 120px;
+    transition: background-color 0.15s;
+    cursor: pointer;
+}
+.shift-cell:hover {
+    filter: brightness(0.95);
+}
+.shift-早班 { background-color: #cfe2ff; }
+.shift-中班 { background-color: #fff3cd; }
+.shift-夜班 { background-color: #e2d9f3; }
+.shift-empty {
+    color: #adb5bd;
+    font-size: 12px;
+}
+.shift-empty:hover .add-tip {
+    display: inline;
+}
+.add-tip {
+    display: none;
+    font-size: 11px;
+}
+
+/* 模态框样式 */
+.shift-form .form-label {
+    font-weight: 500;
+}
+
+.legend-dot {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    margin-right: 4px;
+}
+</style>
+{% endblock %}
 {% block content %}
 
+<!-- 日历控制栏 -->
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-3">
+                <form method="get" class="d-inline">
+                    <div class="input-group input-group-sm" style="max-width:220px;">
+                        <span class="input-group-text"><i class="bi bi-calendar3"></i></span>
+                        <input type="month" name="month" class="form-control"
+                               value="{{ month_str }}" onchange="this.form.submit()">
+                    </div>
+                </form>
+                <nav aria-label="月份导航">
+                    <a href="?month={{ prev_month }}" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-chevron-left"></i> 上月
+                    </a>
+                    <a href="?month={{ next_month }}" class="btn btn-sm btn-outline-secondary">
+                        下月 <i class="bi bi-chevron-right"></i>
+                    </a>
+                </nav>
+            </div>
+            <div>
+                <button class="btn btn-sm btn-primary" onclick="openAddModal()">
+                    <i class="bi bi-plus-lg"></i> 新增排班
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 图例 -->
+<div class="mb-2 d-flex gap-3 flex-wrap">
+    <small><span class="legend-dot" style="background:#cfe2ff;"></span>早班 (08:00-16:00)</small>
+    <small><span class="legend-dot" style="background:#fff3cd;"></span>中班 (16:00-00:00)</small>
+    <small><span class="legend-dot" style="background:#e2d9f3;"></span>夜班 (00:00-08:00)</small>
+    <small><span class="text-muted">|</span></small>
+    <small><span class="text-muted">点击单元格可编辑或新增排班</span></small>
+</div>
+
+<!-- 排班日历表 -->
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <span>{{ year }} 年 {{ month }} 月 排班表</span>
-        <form method="get" class="d-inline">
-            <input type="month" name="month" class="form-control form-control-sm d-inline-block w-auto"
-                   value="{{ month_str }}" onchange="this.form.submit()">
-        </form>
+        <span><i class="bi bi-calendar-check"></i> {{ year }} 年 {{ month }} 月 排班表</span>
+        <span class="text-muted small">共 {{ schedule_count }} 条排班记录</span>
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-bordered shift-table mb-0">
                 <thead>
                     <tr>
-                        <th style="width:60px">日</th>
-                        <th style="width:60px">星期</th>
-                        <th>早班 (08:00-16:00)</th>
-                        <th>中班 (16:00-00:00)</th>
-                        <th>夜班 (00:00-08:00)</th>
+                        <th style="width:50px">日</th>
+                        <th style="width:55px">周</th>
+                        <th>早班<br><small class="text-muted">08:00-16:00</small></th>
+                        <th>中班<br><small class="text-muted">16:00-00:00</small></th>
+                        <th>夜班<br><small class="text-muted">00:00-08:00</small></th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for day in range(1, 32) %}
-                    {% if days_data.get(day) %}
-                    <tr>
-                        <td class="fw-bold text-center">{{ day }}</td>
-                        <td class="text-center">
-                            {% set d = namespace(weekday='') %}
-                            {% if year and month %}
-                                {% set weekday = (now|string)[:10] %}
-                            {% endif %}
-                            {% if days_data[day].get('早班') %}
-                                {{ days_data[day]['早班'].schedule_date.strftime('%a') }}
-                            {% endif %}
+                    {% for day_num in range(1, days_in_month + 1) %}
+                    {% set weekday = get_weekday(year, month, day_num) %}
+                    {% set is_today = (year == now.year and month == now.month and day_num == now.day) %}
+                    <tr class="{{ 'day-today' if is_today }}">
+                        <td class="day-num {{ 'day-weekend' if weekday in (5, 6) }}">{{ day_num }}</td>
+                        <td class="{{ 'day-weekend' if weekday in (5, 6) }}">
+                            {{ ['日', '一', '二', '三', '四', '五', '六'][weekday] }}
                         </td>
                         {% for shift_name in ['早班', '中班', '夜班'] %}
-                        <td class="shift-cell shift-{{ shift_name }}">
-                            {% if days_data[day].get(shift_name) %}
-                                {% set s = days_data[day][shift_name] %}
-                                <strong>{{ s.team_name }}</strong><br>
-                                <small class="text-muted">{{ s.leader }}</small>
+                        <td class="shift-cell shift-{{ shift_name }}"
+                            onclick="openEditModal('{{ year }}-{{ '%02d' % month }}-{{ '%02d' % day_num }}', '{{ shift_name }}')">
+                            {% if days_data.get(day_num) and days_data[day_num].get(shift_name) %}
+                                {% set s = days_data[day_num][shift_name] %}
+                                <strong>{{ s.team_name }}</strong>
+                                <br><small class="text-muted">{{ s.leader }}</small>
+                                {% if s.members %}
+                                <br><small class="text-muted" style="font-size:10px;">{{ s.members }}</small>
+                                {% endif %}
                                 {% if s.remark %}
-                                <br><span class="badge bg-warning text-dark">{{ s.remark }}</span>
+                                <br><span class="badge bg-warning text-dark" style="font-size:10px;">{{ s.remark }}</span>
                                 {% endif %}
                             {% else %}
-                                <span class="text-muted">-</span>
+                                <span class="shift-empty">
+                                    <span class="add-tip text-primary"><i class="bi bi-plus-circle"></i> 添加</span>
+                                </span>
                             {% endif %}
                         </td>
                         {% endfor %}
                     </tr>
-                    {% endif %}
                     {% endfor %}
                 </tbody>
             </table>
         </div>
     </div>
 </div>
+
+<!-- 新增/编辑排班模态框 -->
+<div class="modal fade" id="shiftModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="post" id="shiftForm">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="shiftModalTitle">新增排班</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body shift-form">
+                    <input type="hidden" name="schedule_id" id="fId" value="">
+                    <input type="hidden" name="action" id="fAction" value="add">
+
+                    <div class="row mb-3">
+                        <label class="col-sm-4 col-form-label">日期 *</label>
+                        <div class="col-sm-8">
+                            <input type="date" name="schedule_date" id="fDate" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label class="col-sm-4 col-form-label">班次 *</label>
+                        <div class="col-sm-8">
+                            <select name="shift" id="fShift" class="form-select" required>
+                                <option value="早班">早班 (08:00-16:00)</option>
+                                <option value="中班">中班 (16:00-00:00)</option>
+                                <option value="夜班">夜班 (00:00-08:00)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label class="col-sm-4 col-form-label">班组 *</label>
+                        <div class="col-sm-8">
+                            <select name="team_name" id="fTeam" class="form-select" required>
+                                <option value="">请选择班组</option>
+                                <option value="甲班">甲班</option>
+                                <option value="乙班">乙班</option>
+                                <option value="丙班">丙班</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label class="col-sm-4 col-form-label">班组长</label>
+                        <div class="col-sm-8">
+                            <input type="text" name="leader" id="fLeader" class="form-control" placeholder="如：张三">
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label class="col-sm-4 col-form-label">组员</label>
+                        <div class="col-sm-8">
+                            <input type="text" name="members" id="fMembers" class="form-control"
+                                   placeholder="多人以逗号分隔">
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <label class="col-sm-4 col-form-label">备注</label>
+                        <div class="col-sm-8">
+                            <input type="text" name="remark" id="fRemark" class="form-control"
+                                   placeholder="如：轮换、培训等">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-danger me-auto" id="btnDelete"
+                            style="display:none;" onclick="deleteShift()">
+                        <i class="bi bi-trash"></i> 删除
+                    </button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary" id="btnSave"><i class="bi bi-check-lg"></i> 保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ===== 选中的排班记录ID（用于编辑/删除） =====
+var currentScheduleId = null;
+
+function openAddModal() {
+    currentScheduleId = null;
+    document.getElementById('shiftModalTitle').textContent = '新增排班';
+    document.getElementById('fAction').value = 'add';
+    document.getElementById('fId').value = '';
+    document.getElementById('fDate').value = '{{ year }}-{{ "%02d" % month }}-01';
+    document.getElementById('fShift').value = '早班';
+    document.getElementById('fTeam').value = '';
+    document.getElementById('fLeader').value = '';
+    document.getElementById('fMembers').value = '';
+    document.getElementById('fRemark').value = '';
+    document.getElementById('btnDelete').style.display = 'none';
+    document.getElementById('btnSave').textContent = '保存';
+    document.getElementById('btnSave').className = 'btn btn-primary';
+
+    var modal = new bootstrap.Modal(document.getElementById('shiftModal'));
+    modal.show();
+}
+
+function openEditModal(dateStr, shiftName) {
+    // 通过API获取已有排班数据
+    fetch('/production/shift/get?date=' + encodeURIComponent(dateStr) + '&shift=' + encodeURIComponent(shiftName))
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data && data.id) {
+                fillModal('edit', data, dateStr, shiftName);
+            } else {
+                fillModal('add', null, dateStr, shiftName);
+            }
+        })
+        .catch(function() {
+            fillModal('add', null, dateStr, shiftName);
+        });
+}
+
+function fillModal(mode, data, dateStr, shiftName) {
+    if (mode === 'edit' && data) {
+        currentScheduleId = data.id;
+        document.getElementById('shiftModalTitle').textContent = '编辑排班';
+        document.getElementById('fAction').value = 'edit';
+        document.getElementById('fId').value = data.id;
+        document.getElementById('fDate').value = data.schedule_date;
+        document.getElementById('fShift').value = data.shift;
+        document.getElementById('fTeam').value = data.team_name || '';
+        document.getElementById('fLeader').value = data.leader || '';
+        document.getElementById('fMembers').value = data.members || '';
+        document.getElementById('fRemark').value = data.remark || '';
+        document.getElementById('btnDelete').style.display = '';
+        document.getElementById('btnSave').textContent = '更新';
+        document.getElementById('btnSave').className = 'btn btn-warning';
+    } else {
+        currentScheduleId = null;
+        document.getElementById('shiftModalTitle').textContent = '新增排班';
+        document.getElementById('fAction').value = 'add';
+        document.getElementById('fId').value = '';
+        document.getElementById('fDate').value = dateStr;
+        document.getElementById('fShift').value = shiftName;
+        document.getElementById('fTeam').value = '';
+        document.getElementById('fLeader').value = '';
+        document.getElementById('fMembers').value = '';
+        document.getElementById('fRemark').value = '';
+        document.getElementById('btnDelete').style.display = 'none';
+        document.getElementById('btnSave').textContent = '保存';
+        document.getElementById('btnSave').className = 'btn btn-primary';
+    }
+
+    var modal = new bootstrap.Modal(document.getElementById('shiftModal'));
+    modal.show();
+}
+
+// 表单提交
+document.getElementById('shiftForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var form = this;
+    var formData = new FormData(form);
+
+    // 根据操作选择不同API
+    var action = formData.get('action');
+    var url = '';
+    if (action === 'add') {
+        url = '{{ url_for("shift_add") }}';
+    } else if (action === 'edit') {
+        url = '{{ url_for("shift_edit") }}';
+    }
+
+    fetch(url, {
+        method: 'POST',
+        body: formData,
+    })
+    .then(function(r) {
+        if (!r.ok) throw new Error('请求失败');
+        return r.json();
+    })
+    .then(function(result) {
+        if (result.success) {
+            var modal = bootstrap.Modal.getInstance(document.getElementById('shiftModal'));
+            modal.hide();
+            location.reload();
+        } else {
+            alert('操作失败：' + (result.message || '未知错误'));
+        }
+    })
+    .catch(function(err) {
+        alert('网络错误：' + err.message);
+    });
+});
+
+function deleteShift() {
+    var id = document.getElementById('fId').value;
+    if (!id || !confirm('确认删除该排班记录？')) return;
+
+    fetch('{{ url_for("shift_delete") }}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'id=' + id,
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(result) {
+        if (result.success) {
+            var modal = bootstrap.Modal.getInstance(document.getElementById('shiftModal'));
+            modal.hide();
+            location.reload();
+        } else {
+            alert('删除失败：' + (result.message || '未知错误'));
+        }
+    });
+}
+</script>
 {% endblock %}

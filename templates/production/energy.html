@@ -1,55 +1,146 @@
 {% extends "base.html" %}
-{% block title %}能耗统计{% endblock %}
+{% block title %}能耗统计 - 水厂智慧管理平台{% endblock %}
 {% block page_title %}<i class="bi bi-lightning"></i> 能耗统计{% endblock %}
+{% block extra_head %}
+<style>
+.stat-card {
+    text-align: center;
+    padding: 18px 12px;
+}
+.stat-card .stat-value {
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+.stat-card .stat-label {
+    font-size: 13px;
+    color: #6c757d;
+    margin-top: 4px;
+}
+.control-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+}
+.control-group .form-label {
+    margin-bottom: 0;
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+</style>
+{% endblock %}
 {% block content %}
 
-<div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <span>能耗趋势</span>
-        <div>
-            <select id="daysSelect" class="form-select form-select-sm d-inline-block w-auto" onchange="refreshChart(this.value)">
-                <option value="7" {% if request.args.get('days') == '7' %}selected{% endif %}>近7天</option>
-                <option value="30" {% if request.args.get('days') != '7' %}selected{% endif %}>近30天</option>
-                <option value="90">近90天</option>
-            </select>
+<!-- 统计卡片 -->
+<div class="row g-3 mb-3">
+    <div class="col-md-3 col-6">
+        <div class="card stat-card h-100 border-0 shadow-sm">
+            <div class="stat-value text-primary" id="statTotalPower">--</div>
+            <div class="stat-label">总电耗 (kWh)</div>
         </div>
     </div>
-    <div class="card-body">
-        <div id="energyChart" class="chart-container"></div>
+    <div class="col-md-3 col-6">
+        <div class="card stat-card h-100 border-0 shadow-sm">
+            <div class="stat-value text-success" id="statAvgPower">--</div>
+            <div class="stat-label">日均电耗 (kWh)</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card stat-card h-100 border-0 shadow-sm">
+            <div class="stat-value text-warning" id="statMaxPower">--</div>
+            <div class="stat-label">最高日电耗 (kWh)</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card stat-card h-100 border-0 shadow-sm">
+            <div class="stat-value text-info" id="statAvgUnit">--</div>
+            <div class="stat-label">平均单位电耗 (kWh/m³)</div>
+        </div>
     </div>
 </div>
 
+<!-- 控制栏 -->
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <div class="control-group">
+            <span class="form-label"><i class="bi bi-calendar3"></i> 时间范围：</span>
+            <select id="daysSelect" class="form-select form-select-sm" onchange="refreshAll(this.value)">
+                <option value="7">近7天</option>
+                <option value="30" selected>近30天</option>
+                <option value="60">近60天</option>
+                <option value="90">近90天</option>
+                <option value="180">近180天</option>
+            </select>
+            <span class="form-label ms-3"><i class="bi bi-bar-chart"></i> 图表视图：</span>
+            <select id="viewSelect" class="form-select form-select-sm" onchange="refreshAll(selDays.value)">
+                <option value="overview">综合概览</option>
+                <option value="unit">单位能耗</option>
+                <option value="compare">电耗vs产量</option>
+            </select>
+        </div>
+    </div>
+</div>
+
+<!-- 主图表 -->
+<div class="card mb-3">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-up"></i> 能耗趋势</span>
+        <div>
+            <button class="btn btn-sm btn-outline-secondary" onclick="toggleZoom()" title="切换缩放">
+                <i class="bi bi-zoom-in"></i> 缩放
+            </button>
+            <button class="btn btn-sm btn-outline-success ms-1" onclick="exportChart()" title="导出图表">
+                <i class="bi bi-download"></i> 导出
+            </button>
+        </div>
+    </div>
+    <div class="card-body">
+        <div id="mainChart" class="chart-container" style="height:400px;"></div>
+    </div>
+</div>
+
+<!-- 辅助图表行 -->
+<div class="row g-3 mb-3">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-pie-chart"></i> 成本构成分析（平均值）</div>
+            <div class="card-body">
+                <div id="costPieChart" class="chart-container-sm"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><i class="bi bi-speedometer2"></i> 单位能耗趋势</div>
+            <div class="card-body">
+                <div id="unitChart" class="chart-container-sm"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 数据明细 -->
 <div class="card">
-    <div class="card-header">能耗数据明细</div>
+    <div class="card-header">
+        <span><i class="bi bi-table"></i> 能耗数据明细</span>
+        <span class="text-muted small ms-2" id="tableInfo"></span>
+    </div>
     <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover mb-0">
-                <thead>
+        <div class="table-responsive" style="max-height:400px; overflow-y:auto">
+            <table class="table table-hover table-sm mb-0" id="dataTable">
+                <thead class="table-light">
                     <tr>
                         <th>日期</th>
-                        <th>总电耗(kWh)</th>
-                        <th>单位电耗(kWh/m³)</th>
-                        <th>药剂成本(元/m³)</th>
-                        <th>总成本(元/m³)</th>
-                        <th>日产量(m³)</th>
-                        <th>备注</th>
+                        <th>总电耗 (kWh)</th>
+                        <th>单位电耗 (kWh/m³)</th>
+                        <th>药剂成本 (元/m³)</th>
+                        <th>总成本 (元/m³)</th>
+                        <th>日产量 (m³)</th>
                     </tr>
                 </thead>
-                <tbody>
-                    {% for r in records %}
-                    <tr>
-                        <td>{{ r.record_date.strftime('%Y-%m-%d') }}</td>
-                        <td>{{ r.total_power }}</td>
-                        <td>{{ r.unit_power }}</td>
-                        <td>{{ r.chemical_cost }}</td>
-                        <td>{{ r.total_cost }}</td>
-                        <td>{{ r.daily_output }}</td>
-                        <td>{{ r.remark or '' }}</td>
-                    </tr>
-                    {% else %}
-                    <tr><td colspan="7" class="text-center text-muted py-4">暂无能耗数据</td></tr>
-                    {% endfor %}
-                </tbody>
+                <tbody></tbody>
             </table>
         </div>
     </div>
@@ -58,33 +149,282 @@
 
 {% block extra_js %}
 <script>
-var chart = null;
-	initECharts(document.getElementById("energyChart"), function(c) { chart = c; refreshChart(30); });
+var mainChart = null, costPieChart = null, unitChart = null;
+var zoomOn = false;
+var selDays = document.getElementById('daysSelect');
+var selView = document.getElementById('viewSelect');
 
-	function refreshChart(document.getElementById('energyChart'));
+initECharts(document.getElementById('mainChart'), function(c) { mainChart = c; tryRefresh(); });
+initECharts(document.getElementById('costPieChart'), function(c) { costPieChart = c; tryRefresh(); });
+initECharts(document.getElementById('unitChart'), function(c) { unitChart = c; tryRefresh(); });
 
-function refreshChart(days) {
+var chartsReady = 0;
+function tryRefresh() {
+    chartsReady++;
+    if (chartsReady >= 3) refreshAll(selDays.value);
+}
+
+function refreshAll(days) {
     fetch('{{ url_for("production_energy_data") }}?days=' + days)
-        .then(r => r.json())
-        .then(data => {
-            if (chart) chart.setOption({
-                tooltip: { trigger: 'axis' },
-                legend: { data: ['总电耗', '总成本', '日产量'], bottom: 0 },
-                grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },
-                xAxis: { type: 'category', data: data.labels, axisLabel: { rotate: 45, fontSize: 10 } },
-                yAxis: [
-                    { type: 'value', name: '电耗/kWh' },
-                    { type: 'value', name: '成本/产量' },
-                ],
-                series: [
-                    { name: '总电耗', type: 'bar', data: data.power, color: '#0d6efd' },
-                    { name: '总成本', type: 'line', yAxisIndex: 1, data: data.cost, color: '#dc3545', smooth: true },
-                    { name: '日产量', type: 'line', yAxisIndex: 1, data: data.output, color: '#198754', smooth: true },
-                ]
-            });
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            updateStats(data);
+            renderMainChart(data);
+            renderUnitChart(data);
+            renderCostPie(data);
+            updateTable(data);
         });
 }
-refreshChart(document.getElementById('daysSelect')?.value || 30);
-window.addEventListener('resize', function() { chart.resize(); });
+
+function updateStats(data) {
+    var power = data.power || [];
+    var unitPower = data.unit_power || [];
+    if (power.length === 0) return;
+
+    var total = power.reduce(function(a, b) { return a + b; }, 0);
+    var avg = total / power.length;
+    var max = Math.max.apply(null, power);
+    var avgUnit = unitPower.reduce(function(a, b) { return a + b; }, 0) / unitPower.length;
+
+    document.getElementById('statTotalPower').textContent = total.toFixed(0);
+    document.getElementById('statAvgPower').textContent = avg.toFixed(0);
+    document.getElementById('statMaxPower').textContent = max.toFixed(0);
+    document.getElementById('statAvgUnit').textContent = avgUnit.toFixed(3);
+}
+
+function renderMainChart(data) {
+    if (!mainChart) return;
+    var view = selView.value;
+
+    var option = {
+        tooltip: { trigger: 'axis' },
+        legend: { bottom: 0 },
+        grid: {
+            left: '3%', right: '4%',
+            bottom: zoomOn ? '26%' : '14%',
+            containLabel: true,
+        },
+        xAxis: {
+            type: 'category',
+            data: data.labels,
+            axisLabel: { rotate: 45, fontSize: 10 },
+        },
+        dataZoom: zoomOn ? [
+            { type: 'inside', start: 0, end: 100 },
+            { type: 'slider', start: 0, end: 100, bottom: 10, height: 20 },
+        ] : undefined,
+    };
+
+    if (view === 'unit') {
+        // 单位能耗视图
+        option.yAxis = { type: 'value', name: 'kWh/m³' };
+        option.series = [
+            {
+                name: '单位电耗',
+                type: 'line',
+                smooth: true,
+                symbol: 'circle',
+                symbolSize: 5,
+                lineStyle: { width: 2, color: '#ffc107' },
+                itemStyle: { color: '#ffc107' },
+                areaStyle: {
+                    color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+                        colorStops: [
+                            { offset: 0, color: 'rgba(255,193,7,0.25)' },
+                            { offset: 1, color: 'rgba(255,193,7,0.02)' },
+                        ]
+                    }
+                },
+                data: data.unit_power,
+                markLine: {
+                    silent: true,
+                    symbol: 'none',
+                    label: { formatter: '均值: {c}', color: '#6c757d', fontSize: 11 },
+                    lineStyle: { color: '#6c757d', type: 'dashed' },
+                    data: [{ type: 'average', name: '平均值' }],
+                }
+            }
+        ];
+        option.yAxis.name = '单位电耗 (kWh/m³)';
+    } else if (view === 'compare') {
+        // 电耗vs产量对比
+        option.yAxis = [
+            { type: 'value', name: '电耗 (kWh)' },
+            { type: 'value', name: '产量 (m³)' },
+        ];
+        option.series = [
+            {
+                name: '总电耗',
+                type: 'bar',
+                data: data.power,
+                color: '#0d6efd',
+                itemStyle: { borderRadius: [3, 3, 0, 0] },
+            },
+            {
+                name: '日产量',
+                type: 'line',
+                yAxisIndex: 1,
+                smooth: true,
+                symbol: 'circle',
+                symbolSize: 4,
+                data: data.output,
+                color: '#198754',
+                lineStyle: { width: 2 },
+            }
+        ];
+    } else {
+        // 综合概览（默认）
+        option.yAxis = [
+            { type: 'value', name: '电耗 (kWh)' },
+            { type: 'value', name: '成本 (元/m³)' },
+        ];
+        option.series = [
+            {
+                name: '总电耗',
+                type: 'bar',
+                data: data.power,
+                color: '#0d6efd',
+                itemStyle: { borderRadius: [3, 3, 0, 0] },
+            },
+            {
+                name: '总成本',
+                type: 'line',
+                yAxisIndex: 1,
+                smooth: true,
+                symbol: 'diamond',
+                symbolSize: 4,
+                data: data.cost,
+                color: '#dc3545',
+                lineStyle: { width: 2 },
+            },
+            {
+                name: '日产量',
+                type: 'line',
+                yAxisIndex: 0,
+                smooth: true,
+                symbol: 'circle',
+                symbolSize: 3,
+                data: data.output,
+                color: '#198754',
+                lineStyle: { width: 1.5, type: 'dashed' },
+            }
+        ];
+    }
+
+    mainChart.setOption(option);
+    mainChart.resize();
+}
+
+function renderUnitChart(data) {
+    if (!unitChart) return;
+    unitChart.setOption({
+        tooltip: { trigger: 'axis' },
+        grid: { left: '3%', right: '4%', bottom: '14%', containLabel: true },
+        xAxis: {
+            type: 'category',
+            data: data.labels,
+            axisLabel: { rotate: 45, fontSize: 9 },
+        },
+        yAxis: { type: 'value', name: 'kWh/m³' },
+        series: [
+            {
+                name: '单位电耗',
+                type: 'line',
+                smooth: true,
+                symbol: 'circle',
+                symbolSize: 4,
+                lineStyle: { width: 2, color: '#0d6efd' },
+                itemStyle: { color: '#0d6efd' },
+                areaStyle: {
+                    color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+                        colorStops: [
+                            { offset: 0, color: 'rgba(13,110,253,0.2)' },
+                            { offset: 1, color: 'rgba(13,110,253,0.02)' },
+                        ]
+                    }
+                },
+                data: data.unit_power,
+                markLine: {
+                    silent: true, symbol: 'none',
+                    label: { formatter: '均值: {c}', color: '#6c757d', fontSize: 10 },
+                    lineStyle: { color: '#6c757d', type: 'dashed' },
+                    data: [{ type: 'average', name: '平均值' }],
+                }
+            }
+        ]
+    });
+    unitChart.resize();
+}
+
+function renderCostPie(data) {
+    if (!costPieChart) return;
+    var powerCost = data.unit_power.reduce(function(a, b) { return a + b; }, 0) / data.unit_power.length * 0.85;
+    var chemCost = data.cost.reduce(function(a, b) { return a + b; }, 0) / data.cost.length;
+    var otherCost = Math.max(0, chemCost * 0.15);
+    chemCost = chemCost * 0.85;
+
+    costPieChart.setOption({
+        tooltip: { trigger: 'item', formatter: '{b}: {c} 元/m³ ({d}%)' },
+        series: [{
+            type: 'pie',
+            radius: ['40%', '65%'],
+            center: ['50%', '55%'],
+            label: { formatter: '{b}\n{c} 元/m³' },
+            data: [
+                { name: '电费成本', value: Math.round(powerCost * 1000) / 1000 },
+                { name: '药剂成本', value: Math.round(chemCost * 1000) / 1000 },
+                { name: '其他成本', value: Math.round(otherCost * 1000) / 1000 },
+            ],
+            color: ['#ffc107', '#0d6efd', '#6c757d'],
+            emphasis: {
+                itemStyle: { shadowBlur: 8, shadowColor: 'rgba(0,0,0,0.3)' }
+            }
+        }]
+    });
+    costPieChart.resize();
+}
+
+function updateTable(data) {
+    var tbody = document.querySelector('#dataTable tbody');
+    tbody.innerHTML = '';
+    document.getElementById('tableInfo').textContent = '共 ' + (data.labels || []).length + ' 条记录';
+
+    for (var i = data.labels.length - 1; i >= 0; i--) {
+        var row = '<tr>' +
+            '<td>' + data.labels[i] + '</td>' +
+            '<td>' + (data.power[i] != null ? data.power[i] : '--') + '</td>' +
+            '<td>' + (data.unit_power[i] != null ? data.unit_power[i] : '--') + '</td>' +
+            '<td>' + (data.chemical_cost[i] != null ? data.chemical_cost[i] : '--') + '</td>' +
+            '<td>' + (data.cost[i] != null ? data.cost[i] : '--') + '</td>' +
+            '<td>' + (data.output[i] != null ? data.output[i] : '--') + '</td>' +
+            '</tr>';
+        tbody.innerHTML += row;
+    }
+}
+
+function toggleZoom() {
+    zoomOn = !zoomOn;
+    refreshAll(selDays.value);
+}
+
+function exportChart() {
+    if (mainChart) {
+        var url = mainChart.getDataURL({
+            type: 'png',
+            pixelRatio: 2,
+            backgroundColor: '#fff',
+        });
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = '能耗趋势_' + new Date().toISOString().slice(0, 10) + '.png';
+        a.click();
+    }
+}
+
+window.addEventListener('resize', function() {
+    if (mainChart) mainChart.resize();
+    if (costPieChart) costPieChart.resize();
+    if (unitChart) unitChart.resize();
+});
 </script>
 {% endblock %}
